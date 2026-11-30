@@ -83,7 +83,18 @@ def seed_database(db_path: Path, seed_sql: str) -> None:
 
 def run_case(binary: str, case: dict, work_dir: Path, seed_sqls: dict) -> dict:
     db_path = work_dir / f"{case['name']}.db"
-    seed_database(db_path, seed_sqls[case.get("seed", "seed.sql")])
+    seed_sql = seed_sqls[case.get("seed", "seed.sql")]
+    # View cases assert calendar-relative membership and ordering. Keep the
+    # ordinary CRUD fixtures literal, but place these seed tasks safely beyond
+    # tomorrow in view cases, retaining their relative order.
+    relative_seed = {}
+    if case.get("relativeSeedDates"):
+        today = datetime.date.today()
+        for original, offset in (("2026-11-30", 7), ("2026-12-01", 8), ("2026-12-15", 22)):
+            relative_seed[original] = (today + datetime.timedelta(days=offset)).isoformat()
+        seed_sql = re.sub(r"2026-11-30|2026-12-01|2026-12-15",
+                          lambda match: relative_seed[match.group()], seed_sql)
+    seed_database(db_path, seed_sql)
     full_args = [binary, "--db", str(db_path)]
 
     def invoke(argv):
@@ -98,9 +109,19 @@ def run_case(binary: str, case: dict, work_dir: Path, seed_sqls: dict) -> dict:
 
     result = invoke(case["args"])
     dyn = bool(case.get("dynamicDates"))
+    def normalized(text):
+        text = normalize(text, dyn)
+        # Reverse the fixture mapping simultaneously (dates can coincide with
+        # another original fixture date). Do not touch actual today/tomorrow.
+        if relative_seed:
+            inverse = {value: key for key, value in relative_seed.items()}
+            pattern = "|".join(re.escape(value) for value in inverse)
+            text = re.sub(pattern, lambda match: inverse[match.group()], text)
+        return text
+
     return {
-        "out": normalize(result.stdout, dyn),
-        "err": normalize(result.stderr, dyn),
+        "out": normalized(result.stdout),
+        "err": normalized(result.stderr),
         "exit": str(result.returncode),
     }
 
