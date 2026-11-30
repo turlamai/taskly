@@ -51,7 +51,8 @@
         "--view",
         "today"
       ],
-      "dynamicDates": true
+      "dynamicDates": true,
+      "relativeSeedDates": true
     },
     {
       "name": "list-view-planned",
@@ -77,7 +78,8 @@
         "--view",
         "planned"
       ],
-      "dynamicDates": true
+      "dynamicDates": true,
+      "relativeSeedDates": true
     },
     {
       "name": "list-view-scheduled-alias",
@@ -96,7 +98,8 @@
         "--view",
         "SCHEDULED"
       ],
-      "dynamicDates": true
+      "dynamicDates": true,
+      "relativeSeedDates": true
     },
     {
       "name": "list-view-all",
@@ -115,7 +118,8 @@
         "--view",
         "all"
       ],
-      "dynamicDates": true
+      "dynamicDates": true,
+      "relativeSeedDates": true
     },
     {
       "name": "list-view-completed",
