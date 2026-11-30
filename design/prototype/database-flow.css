@@ -19,3 +19,29 @@
 .database-identity strong { display: block; font-size: 13px; color: var(--ink); }
 .database-current-name { font-weight: 600; }
 @media (max-width: 520px) { .database-gate { justify-content: flex-start; padding: 32px 16px; } .database-choice { flex-direction: column; width: 100%; } }
+
+/* Database canvas state (#161): the main shell remains mounted. */
+.dbstate { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px 24px; text-align: center; overflow-y: auto; }
+.dbstate h2 { font-size: 16px; line-height: 1.5; font-weight: 600; }
+.dbstate p { max-width: 420px; font-size: 14px; line-height: 1.6; color: var(--ink2); overflow-wrap: anywhere; }
+.dbstate .dbstate-path { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.dbstate .database-error { color: var(--danger); }
+.dbstate .database-choice { margin-top: 8px; }
+.dbstate[hidden], .dbstate [hidden] { display: none !important; }
+:is(.no-database .sidebar, .sidebar.no-database) .tiles, :is(.no-database .sidebar, .sidebar.no-database) .sect, :is(.no-database .sidebar, .sidebar.no-database) #lists, :is(.no-database .sidebar, .sidebar.no-database) #tags, :is(.no-database .sidebar, .sidebar.no-database) .database-identity { visibility: hidden; }
+/* The real window also hides its task-only status and detail surfaces. */
+#app.no-database .pane > :not(.dbstate) { display: none !important; }
+@media (max-width: 520px) { .dbstate { justify-content: flex-start; padding: 32px 16px; } }
+
+/* Sidebar database disclosure and a single native-location picker (#161). */
+.database-menu-wrap { position: relative; min-width: 0; border-top: 1px solid var(--divider); padding-top: 8px; }
+.database-menu-wrap[hidden], .db-menu[hidden] { display: none !important; }
+.database-menu-wrap .database-identity { display: block; max-width: 100%; border: 0; background: none; text-align: left; cursor: pointer; border-radius: 6px; }
+.database-menu-wrap .database-identity:hover, .db-menu .btn:hover { background: var(--hover); }
+.database-menu-wrap .database-identity strong::after { content: ' ⌄'; color: var(--ink3); }
+.db-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: 208px; padding: 4px; border: 1px solid var(--divider); border-radius: 8px; background: var(--bg); box-shadow: var(--sh-1); }
+.db-menu .btn { display: flex; width: 100%; justify-content: flex-start; border: 0; background: none; }
+.database-location { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; }
+.database-location-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.database-location.is-set .database-location-text { font-family: ui-monospace, Consolas, monospace; }
+.database-location[aria-invalid="true"] { border-color: var(--danger); }

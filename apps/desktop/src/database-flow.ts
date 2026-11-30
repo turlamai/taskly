@@ -14,6 +14,8 @@ let gateMode: 'gate' | 'recovery' = 'gate';
 let gateError = '';
 let chosenPath = '';
 let trigger: HTMLElement | null = null;
+let applying = false;
+let picking = false;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -108,6 +110,9 @@ function closeMenu(restoreFocus = false): void {
 }
 
 async function choose(): Promise<void> {
+  if (picking || applying) return;
+  picking = true;
+  try {
   clearError();
   const path = mode === 'open' || mode === 'relocate'
     ? await store.host.pickFile(t('dbChooseBackup'), store.DB_FILTERS)
@@ -117,9 +122,22 @@ async function choose(): Promise<void> {
     renderLocation();
     $('databaseApply').focus();
   }
+  } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+  finally { picking = false; }
 }
 
 async function apply(): Promise<void> {
+  if (applying || picking) return;
+  applying = true;
+  $<HTMLButtonElement>('databaseApply').disabled = true;
+  try { await applyOnce(); }
+  finally {
+    applying = false;
+    $<HTMLButtonElement>('databaseApply').disabled = false;
+  }
+}
+
+async function applyOnce(): Promise<void> {
   clearError();
   const name = ($('databaseName') as HTMLInputElement).value.trim();
   if (!chosenPath) { fail(t('dbErrNoPath')); return; }
@@ -218,7 +236,8 @@ export function initDatabaseFlow(): void {
     }
   }, true);
   $('databaseChoose').addEventListener('click', () => { void choose(); });
-  $('databaseCancel').addEventListener('click', () => dialog().close());
+  $('databaseCancel').addEventListener('click', () => { if (!applying && !picking) dialog().close(); });
+  dialog().addEventListener('cancel', event => { if (applying || picking) event.preventDefault(); });
   $('databaseApply').addEventListener('click', () => { void apply(); });
   dialog().addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') {
