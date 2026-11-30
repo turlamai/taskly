@@ -317,6 +317,7 @@ export async function bootE2E(): Promise<void> {
     await until(() => store.dbOpen, 'j13 gate create opened');
     assert(store.snapshot.lists.length > 0, 'created database lacks default list');
     assert(id<HTMLDialogElement>('databaseDialog')?.open === false, 'create dialog stayed open');
+    await until(() => document.activeElement === id('quickAdd'), 'create focus returns to quick add');
     const reboot = await store.boot();
     assert(reboot.mode === 'ok', 'relaunch did not reopen the created database');
     await store.openDb(dbA);

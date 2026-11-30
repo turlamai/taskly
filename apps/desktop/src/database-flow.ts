@@ -4,7 +4,7 @@
 // startup gate, exclusive create, two-step migrate, no silent overwrite.
 import { t } from './i18n';
 import * as store from './store';
-import { announce, esc } from './shared';
+import { announce, esc, ICONS } from './shared';
 
 type Mode = 'create' | 'open' | 'migrate' | 'relocate';
 
@@ -53,7 +53,7 @@ export function refreshDatabaseUI(): void {
   $('databaseEmptyActions').hidden = recovery;
   $('databaseMissingPath').hidden = !recovery;
   $('databaseMissingPath').textContent = recovery ? store.settings.databasePath || t('dbMissingPathFallback') : '';
-  $('databaseWelcomeTitle').textContent = recovery ? t('dbRecoveryTitle') : t('dbCurrentNone');
+  $('databaseWelcomeTitle').textContent = recovery ? t('dbRecoveryTitle') : t('dbGateTitle');
   $('databaseStateBody').textContent = recovery ? t('dbRecoveryBody') : t('dbGateBody');
   root.querySelectorAll<HTMLElement>('.sidebar .tiles, .sidebar .sect, .sidebar #lists, .sidebar #tags, .sidebar .database-identity, .pane .phead, .pane #filterBar, .pane .quickadd, .pane .rows, .pane .undo-banner, .pane .statusbar, .pane .dpop').forEach(n => { n.inert = !store.dbOpen; });
   const gateErr = $('databaseGateError');
@@ -78,11 +78,10 @@ export function openDbDialog(next: Mode, button?: HTMLElement | null): void {
   const titles: Record<Mode, string> = {
     create: t('dbCreateTitle'), open: t('dbOpenTitle'), migrate: t('dbMigrateTitle'), relocate: t('dbRelocateTitle'),
   };
-  const descs: Record<Mode, string> = {
-    create: t('dbCreateDesc'), open: t('dbOpenDesc'), migrate: t('dbMigrateDesc'), relocate: t('dbRelocateDesc'),
-  };
   $('databaseDialogTitle').textContent = titles[mode];
-  $('databaseDialogDescription').textContent = descs[mode];
+  const desc = $('databaseDialogDescription');
+  desc.textContent = mode === 'migrate' ? t('dbMigrateDesc') : '';
+  desc.hidden = mode !== 'migrate';
   $('databaseNameField').hidden = mode !== 'create';
   $<HTMLInputElement>('databaseName').value = t('dbNameDefault');
   $('databasePathLabel').textContent = mode === 'open' || mode === 'relocate' ? t('dbFileLabel') : t('dbFolderLabel');
@@ -97,6 +96,8 @@ export function openDbDialog(next: Mode, button?: HTMLElement | null): void {
 
 function renderLocation(): void {
   const text = $('databasePathText');
+  $('databasePickIcon').innerHTML = mode === 'open' || mode === 'relocate' ? ICONS.file : ICONS.folder;
+  $('databasePickChevron').innerHTML = ICONS.chevDown;
   text.textContent = chosenPath || (mode === 'open' || mode === 'relocate' ? t('dbFileLabel') + '…' : t('dbFolderChoose'));
   text.title = chosenPath;
   $('databaseChoose').classList.toggle('is-set', !!chosenPath);
@@ -113,15 +114,15 @@ async function choose(): Promise<void> {
   if (picking || applying) return;
   picking = true;
   try {
-  clearError();
-  const path = mode === 'open' || mode === 'relocate'
-    ? await store.host.pickFile(t('dbChooseBackup'), store.DB_FILTERS)
-    : await store.host.pickFolder(t('dbChooseFolder'));
-  if (path) {
-    chosenPath = path;
-    renderLocation();
-    $('databaseApply').focus();
-  }
+    clearError();
+    const path = mode === 'open' || mode === 'relocate'
+      ? await store.host.pickFile(t('dbChooseBackup'), store.DB_FILTERS)
+      : await store.host.pickFolder(t('dbChooseFolder'));
+    if (path) {
+      chosenPath = path;
+      renderLocation();
+      $('databaseApply').focus();
+    }
   } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
   finally { picking = false; }
 }
@@ -140,12 +141,13 @@ async function apply(): Promise<void> {
 async function applyOnce(): Promise<void> {
   clearError();
   const name = ($('databaseName') as HTMLInputElement).value.trim();
-  if (!chosenPath) { fail(t('dbErrNoPath')); return; }
+  if (!chosenPath) { fail(t('dbErrNoPath')); $('databaseChoose').focus(); return; }
   if (mode === 'create') {
     if (!name || /[\\/:*?"<>|]/.test(name)) { fail(t('dbErrBadName')); $('databaseName').focus(); return; }
     try {
       await store.createDb(chosenPath, name);
     } catch (e) { fail(t('dbErrCreateFailed', e instanceof Error ? e.message : String(e))); return; }
+    trigger = null;
     dialog().close();
     announce(t('dbCreated', name));
     focusQuickAdd();
@@ -156,6 +158,7 @@ async function applyOnce(): Promise<void> {
     try {
       await store.openDb(chosenPath);
     } catch (e) { fail(t('dbErrOpenFailed', e instanceof Error ? e.message : String(e))); return; }
+    trigger = null;
     dialog().close();
     announce(mode === 'relocate' ? t('dbRelocated') : t('statusDatabaseConnected'));
     focusQuickAdd();

@@ -229,7 +229,7 @@
         canvasState.querySelector('#dbStateTitle').textContent = kind === 'blocked' ? '找不到上次的数据库' : '还没有任务数据库';
         canvasState.querySelector('#dbStateBody').textContent = kind === 'blocked'
           ? '上次打开的数据库不在原位置。重新定位后继续，或者打开另一个。'
-          : '数据库是一个 SQLite 文件，放在你选择的文件夹里，由你保管。';
+          : '任务保存在你电脑上的一个文件里，由你保管。';
         const path = canvasState.querySelector('#dbStatePath');
         path.hidden = kind !== 'blocked';
         path.textContent = kind === 'blocked' ? last().path : '';
