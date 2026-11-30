@@ -1,7 +1,7 @@
 # Third-Party Notices
 
-Taskly builds on third-party software. This file is the maintained
-inventory. Releases publish per-asset SHA-256 sidecars, a `SHA256SUMS`
+Taskly builds on third-party software. This file is the maintained source-level
+inventory, not an exhaustive per-artifact dependency manifest. Releases publish per-asset SHA-256 sidecars, a `SHA256SUMS`
 manifest, the Ed25519-signed update manifest and GitHub artifact
 attestations; the per-build generated notices/SBOM files retired with the
 native release toolchain (issue #141), so this overview is the reviewer's
@@ -19,6 +19,9 @@ package dependencies (`racket/info.rkt`) are `base`, `crypto-lib`,
   `cext-lib` — are dual-licensed Apache-2.0 OR MIT per their package
   metadata and the `LICENSE-MIT.txt` / `LICENSE-APACHE.txt` files
   shipped with the Racket distribution.
+- The CS runtime incorporates [Chez Scheme](https://github.com/cisco/ChezScheme),
+  licensed under Apache-2.0. See the Racket distribution's license files
+  for the runtime's upstream attribution and terms.
 - `crypto-lib` (Ed25519 / SPKI key handling for the updater) is
   Apache-2.0 per its package metadata.
 - `rackunit-lib` (Apache-2.0 OR MIT) is a build/test dependency only;
@@ -45,3 +48,10 @@ The single host consumes OS-provided webview engines: WebView2 on
 Windows (Microsoft Evergreen runtime), WKWebView on macOS, WebKitGTK on
 Linux. These ship with the operating system or its runtime
 redistributable; no separate notice inventory is reproduced here.
+
+## Artifact-level verification
+
+Before distribution, inspect each platform's actual runtime closure and
+retain the applicable upstream license and copyright texts. The package
+metadata and build dependencies above do not establish which native
+libraries or exact versions are bundled in any particular release.
