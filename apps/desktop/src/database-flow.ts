@@ -96,8 +96,8 @@ export function openDbDialog(next: Mode, button?: HTMLElement | null): void {
 
 function renderLocation(): void {
   const text = $('databasePathText');
-  $('databasePickIcon').innerHTML = mode === 'open' || mode === 'relocate' ? ICONS.file : ICONS.folder;
-  $('databasePickChevron').innerHTML = ICONS.chevDown;
+  $('databasePickIcon').innerHTML = (mode === 'open' || mode === 'relocate' ? ICONS.file : ICONS.folder) ?? '';
+  $('databasePickChevron').innerHTML = ICONS.chevDown ?? '';
   text.textContent = chosenPath || (mode === 'open' || mode === 'relocate' ? t('dbFileLabel') + '…' : t('dbFolderChoose'));
   text.title = chosenPath;
   $('databaseChoose').classList.toggle('is-set', !!chosenPath);
