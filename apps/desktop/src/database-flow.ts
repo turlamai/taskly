@@ -40,14 +40,18 @@ export function setGateMode(m: 'gate' | 'recovery', error = ''): void {
 
 export function refreshDatabaseUI(): void {
   const root = $('app');
-  const app = root.querySelector<HTMLElement>('.app');
+  if (store.dbOpen) { gateMode = 'gate'; gateError = ''; }
   const gate = $('databaseGate');
-  if (app) app.hidden = !store.dbOpen;
   gate.hidden = store.dbOpen;
-  const recovery = $('databaseRecovery');
-  recovery.hidden = gateMode !== 'recovery';
-  $('databaseMissingPath').textContent = store.settings.databasePath || t('dbMissingPathFallback');
-  $('databaseWelcomeTitle').textContent = gateMode === 'recovery' ? t('dbReconnectTitle') : t('dbGateTitle');
+  root.classList.toggle('no-database', !store.dbOpen);
+  const recovery = gateMode === 'recovery';
+  $('databaseRecovery').hidden = !recovery;
+  $('databaseEmptyActions').hidden = recovery;
+  $('databaseMissingPath').hidden = !recovery;
+  $('databaseMissingPath').textContent = recovery ? store.settings.databasePath || t('dbMissingPathFallback') : '';
+  $('databaseWelcomeTitle').textContent = recovery ? t('dbRecoveryTitle') : t('dbCurrentNone');
+  $('databaseStateBody').textContent = recovery ? t('dbRecoveryBody') : t('dbGateBody');
+  root.querySelectorAll<HTMLElement>('.sidebar .tiles, .sidebar .sect, .sidebar #lists, .sidebar #tags, .sidebar .database-identity, .pane .phead, .pane #filterBar, .pane .quickadd, .pane .rows, .pane .undo-banner, .pane .statusbar, .pane .dpop').forEach(n => { n.inert = !store.dbOpen; });
   const gateErr = $('databaseGateError');
   gateErr.hidden = !gateError;
   gateErr.textContent = gateError;

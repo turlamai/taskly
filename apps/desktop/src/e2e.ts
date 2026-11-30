@@ -294,7 +294,10 @@ export async function bootE2E(): Promise<void> {
 
   await run('j13-gate-create-collision', async () => {
     await store.closeDb();
-    await until(() => id('databaseGate')?.hidden === false, 'j13 gate shown after close');
+    await until(() => id('databaseGate')?.hidden === false, 'j13 canvas shown after close');
+    assert(!$('.app')?.hidden, 'main shell hidden without database');
+    assert($('.sidebar')?.getBoundingClientRect().width !== 0, 'sidebar missing without database');
+    assert($('.phead')?.getBoundingClientRect().height === 0, 'task header visible without database');
     openDbDialog('create');
     await wait(60);
     await stagePick(home + '/dbA');
@@ -335,7 +338,8 @@ export async function bootE2E(): Promise<void> {
     refreshDatabaseUI();
     await wait(80);
     assert(boot1.mode === 'recovery', 'boot1 mode=' + boot1.mode + ' err=' + (boot1.mode === 'ok' ? '' : boot1.error));
-    assert(id('databaseRecovery')?.hidden === false, 'recovery block hidden');
+    assert(id('databaseRecovery')?.hidden === false, 'recovery actions hidden');
+    assert(id('databaseEmptyActions')?.hidden === true, 'create exposed in recovery state');
     assert((id('databaseMissingPath')?.textContent || '').includes('copy'), 'recorded path not shown');
     // retry after the recorded file is restored in place (source copy)
     await store.host.e2eFs('copy', dbA, copy);
@@ -343,6 +347,7 @@ export async function bootE2E(): Promise<void> {
     await until(() => store.dbOpen && !!store.taskById(t1), 'j14 retry reopened restored db');
     // relocate to the untouched source while the recorded path is missing
     await store.closeDb();
+    assert(id('databaseRecovery')?.hidden === true, 'stale recovery after successful retry and close');
     await wait(80);
     await store.host.e2eFs('unlink', copy);
     const boot2 = await store.boot();

@@ -49,18 +49,16 @@ operations (exclusive create, verify, copy-migrate, backup JSON); hosts own
 pickers, dialogs, reveal and the gate presentation. Filename conventions and
 the backup format live in DATA-FORMAT (§7 keys, §9 backup).
 
-- **Startup gate.** With no database recorded in config (`last-db-path`
-  empty), the main window shows the welcome gate instead of the task UI:
-  wordmark, headline, one-line description and two actions — 创建数据库 /
-  Create Database, 打开已有数据库… / Open Existing Database… — plus the
-  principle line (no account, no cloud; the data's location and sync
-  belong to the user). Sidebar and task interactions stay inert until a
-  database is open (§3).
+- **Startup canvas state (#161).** With no database recorded in config
+  (`last-db-path` empty), the main shell remains mounted with an inert
+  sidebar navigation skeleton and a canvas containing a description and
+  actions to create or open a database. Task surfaces are hidden until
+  a database is open; Settings remains reachable.
 - **Recovery gate.** When the recorded database cannot be opened (missing,
   moved, unreadable, not a Taskly database), the gate shows the recovery
-  block: 找不到上次的数据库 / Can't find your last database, the recorded
-  path, an explanation, and two actions — 重新定位… / Relocate… and 重试 /
-  Retry. It **never** creates a replacement database automatically and
+  canvas state: 找不到上次的数据库 / Can't find your last database, the recorded
+  path, an explanation, and actions to relocate, retry or explicitly open
+  another existing database. It **never** creates a replacement database automatically and
   never silently switches databases. Relocate opens a file dialog for the
   original file; the host reopens only after the core verifies the picked
   file is a Taskly database. Retry re-attempts the recorded path (e.g.
