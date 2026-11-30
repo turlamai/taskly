@@ -165,6 +165,47 @@ jobs:
       - name: Glaze schema baseline is compatible
         run: raco glaze schema check --json
 
+      # Exercise the packaged GUI in normal and opt-in debug mode before
+      # any tag-driven release; no installer publication or secrets needed.
+      - uses: pnpm/action-setup@v4
+        if: runner.os == 'Windows'
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build frontend for Windows portable smoke
+        if: runner.os == 'Windows'
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Package Windows portable runtime
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          raco glaze build --entry backend/main.rkt --name Taskly --version "$(tr -d '[:space:]' < VERSION)" --identifier app.taskly.Taskly --icon assets/taskly.ico --out dist
+          test -f dist/Taskly.exe
+      - name: Checkout pinned Glaze smoke test
+        if: runner.os == 'Windows'
+        uses: actions/checkout@v4
+        with:
+          repository: turlamai/glaze
+          ref: ${{ env.GLAZE_PIN }}
+          path: .glaze-smoke
+          persist-credentials: false
+      - name: Windows packaged startup without console
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GLAZE_DEBUG: '0'
+        run: |
+          & ./.glaze-smoke/scripts/windows-console-smoke.ps1 -Exe dist/Taskly.exe
+      - name: Windows console detector control
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GLAZE_DEBUG: '1'
+        run: |
+          & ./.glaze-smoke/scripts/windows-console-smoke.ps1 -Exe dist/Taskly.exe -Seconds 10 -ExpectConsole
+
   package-smoke:
     name: Linux package + HTTP adapter smoke
     needs: [frontend, backend]
