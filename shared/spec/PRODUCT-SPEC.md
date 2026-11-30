@@ -69,6 +69,10 @@ the backup format live in DATA-FORMAT (§7 keys, §9 backup).
   target is rejected with an actionable error and nothing is written. On
   success the new empty database opens and is recorded as the last
   database. A failed create leaves the previous state untouched.
+- **Database disclosure.** When connected, the sidebar database name opens a
+  disclosure containing create, open, migrate and reveal. Escape closes it
+  and restores focus. Database dialogs use one location button showing the
+  selected path and opening the native picker.
 - **Open.** Platform file dialog (`*.db *.sqlite *.sqlite3`). Opening a
   verified database records it; a failure keeps the current database.
 - **Migrate (two-step, all-or-nothing).** Step 1 collects a target folder;

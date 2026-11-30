@@ -61,7 +61,7 @@ function assert(ok: boolean, msg: string): void { if (!ok) throw new Error(msg);
 async function stagePick(path: string): Promise<void> {
   await store.host.e2eFs('stage_pick', path);
   click(id('databaseChoose'));
-  await until(() => (id<HTMLInputElement>('databasePath')?.value || '') === path, 'staged pick ' + path);
+  await until(() => (id('databasePathText')?.textContent || '') === path, 'staged pick ' + path);
 }
 
 const row = (tid: number) => $('.row[data-id="' + tid + '"]');
@@ -321,6 +321,11 @@ export async function bootE2E(): Promise<void> {
     assert(reboot.mode === 'ok', 'relaunch did not reopen the created database');
     await store.openDb(dbA);
     await until(() => !!store.taskById(t1), 'j13 back on A');
+    click(id('dbMenuBtn'));
+    assert(id('dbMenu')?.hidden === false, 'database menu did not open');
+    key(id('dbMenuBtn'), 'Escape');
+    assert(id('dbMenu')?.hidden === true, 'Escape did not close database menu');
+    assert(document.activeElement === id('dbMenuBtn'), 'database menu focus not restored');
   });
 
   await run('j14-recovery-missing-retry-relocate', async () => {
@@ -361,7 +366,7 @@ export async function bootE2E(): Promise<void> {
     click(id('databaseApply'));
     await until(() => store.dbOpen, 'j14 relocate open', 6000).catch(() => undefined);
     assert(store.dbOpen, 'relocate did not open; err=' + (id('databaseError')?.textContent || '') +
-      ' path=' + (id<HTMLInputElement>('databasePath')?.value || '') +
+      ' path=' + (id('databasePathText')?.textContent || '') +
       ' dlgOpen=' + String(id<HTMLDialogElement>('databaseDialog')?.open));
     assert(!!store.taskById(t1), 'relocate lost tasks');
     assert(id<HTMLDialogElement>('databaseDialog')?.open === false, 'relocate dialog stayed open');

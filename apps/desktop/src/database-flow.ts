@@ -23,13 +23,13 @@ function fail(text: string): void {
   const err = $('databaseError');
   err.hidden = false;
   err.textContent = text;
-  $('databasePath').setAttribute('aria-invalid', 'true');
+  $('databaseChoose').setAttribute('aria-invalid', 'true');
 }
 function clearError(): void {
   const err = $('databaseError');
   err.hidden = true;
   err.textContent = '';
-  $('databasePath').removeAttribute('aria-invalid');
+  $('databaseChoose').removeAttribute('aria-invalid');
 }
 
 export function setGateMode(m: 'gate' | 'recovery', error = ''): void {
@@ -44,6 +44,8 @@ export function refreshDatabaseUI(): void {
   const gate = $('databaseGate');
   gate.hidden = store.dbOpen;
   root.classList.toggle('no-database', !store.dbOpen);
+  $('dbMenuWrap').hidden = !store.dbOpen;
+  if (!store.dbOpen) closeMenu();
   const recovery = gateMode === 'recovery';
   $('databaseRecovery').hidden = !recovery;
   $('databaseEmptyActions').hidden = recovery;
@@ -82,17 +84,27 @@ export function openDbDialog(next: Mode, button?: HTMLElement | null): void {
   $('databaseNameField').hidden = mode !== 'create';
   $<HTMLInputElement>('databaseName').value = t('dbNameDefault');
   $('databasePathLabel').textContent = mode === 'open' || mode === 'relocate' ? t('dbFileLabel') : t('dbFolderLabel');
-  const pathInput = $<HTMLInputElement>('databasePath');
-  pathInput.value = chosenPath;
-  pathInput.readOnly = true;
-  $('databaseChoose').textContent = mode === 'open' || mode === 'relocate' ? t('dbChooseBackup') : t('dbFolderChoose');
-  if (mode === 'open' || mode === 'relocate') $('databaseChoose').textContent = t('dbFileLabel') + '…';
+  renderLocation();
   $('databaseConfirm').hidden = true;
   $('databaseApply').textContent =
     mode === 'create' ? t('dbApplyCreate') : mode === 'migrate' ? t('dbApplyMigrate') : t('dbApplyOpen');
   clearError();
   dialog().showModal();
   (mode === 'create' ? $('databaseName') : $('databaseChoose')).focus();
+}
+
+function renderLocation(): void {
+  const text = $('databasePathText');
+  text.textContent = chosenPath || (mode === 'open' || mode === 'relocate' ? t('dbFileLabel') + '…' : t('dbFolderChoose'));
+  text.title = chosenPath;
+  $('databaseChoose').classList.toggle('is-set', !!chosenPath);
+}
+
+function closeMenu(restoreFocus = false): void {
+  if ($('dbMenu').hidden) return;
+  $('dbMenu').hidden = true;
+  $('dbMenuBtn').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) $('dbMenuBtn').focus();
 }
 
 async function choose(): Promise<void> {
@@ -102,7 +114,8 @@ async function choose(): Promise<void> {
     : await store.host.pickFolder(t('dbChooseFolder'));
   if (path) {
     chosenPath = path;
-    $<HTMLInputElement>('databasePath').value = path;
+    renderLocation();
+    $('databaseApply').focus();
   }
 }
 
@@ -168,9 +181,23 @@ export async function revealDatabase(): Promise<void> {
 
 export function initDatabaseFlow(): void {
   document.addEventListener('click', (e) => {
-    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-db-action]');
+    const target = e.target as HTMLElement;
+    if (target.closest('#dbMenuBtn')) {
+      if (!store.dbOpen) return;
+      if (!$('dbMenu').hidden) closeMenu(true);
+      else {
+        $('dbMenu').hidden = false;
+        $('dbMenuBtn').setAttribute('aria-expanded', 'true');
+        $('dbMenu').querySelector<HTMLButtonElement>('button')?.focus();
+      }
+      return;
+    }
+    const fromMenu = !!target.closest('#dbMenu');
+    if (!fromMenu) closeMenu();
+    const button = target.closest<HTMLElement>('[data-db-action]');
     if (!button) return;
     const action = button.dataset.dbAction || '';
+    if (fromMenu) closeMenu(true);
     if (action === 'reveal') { void revealDatabase(); return; }
     if (action === 'retry') {
       void store.openDb(store.settings.databasePath).then(() => {
@@ -180,9 +207,16 @@ export function initDatabaseFlow(): void {
       return;
     }
     if (action === 'create' || action === 'open' || action === 'migrate' || action === 'relocate') {
-      openDbDialog(action, button);
+      openDbDialog(action, fromMenu ? $('dbMenuBtn') : button);
     }
   });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('dbMenu').hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+    }
+  }, true);
   $('databaseChoose').addEventListener('click', () => { void choose(); });
   $('databaseCancel').addEventListener('click', () => dialog().close());
   $('databaseApply').addEventListener('click', () => { void apply(); });
@@ -195,7 +229,7 @@ export function initDatabaseFlow(): void {
   dialog().addEventListener('close', () => {
     clearError();
     $('databaseFields').hidden = false;
-    if (trigger && trigger.isConnected) trigger.focus();
+    if (trigger && trigger.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')) trigger.focus();
   });
   store.onChange(refreshDatabaseUI);
   refreshDatabaseUI();
