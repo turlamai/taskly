@@ -55,7 +55,7 @@ jobs:
           python3 scripts/gen-rpc-types.py
           python3 scripts/gen-web-i18n.py
           git diff --exit-code -- packages/core/src/rpc.ts apps/desktop/src/i18n.ts
-      - name: RPC surface gate (glaze routes == rivet schema)
+      - name: RPC surface gate (Glaze routes and generated client)
         run: python3 scripts/check-rpc-surface.py
 
   frontend:

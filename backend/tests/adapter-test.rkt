@@ -22,7 +22,7 @@
 
 ;; The adapter surface must equal the schema surface (the python gate
 ;; checks the glaze route list; this checks the codec's runtime table).
-(check-equal? (length (rpc-names)) 29 "29 RPCs in rivet-schema.json")
+(check-equal? (length (rpc-names)) 29 "29 RPCs in glaze-schema.json")
 
 ;; default_database resolves under the throwaway home.
 (define default-db (rpc/json "default_database" (hasheq)))

@@ -10,7 +10,6 @@
          racket/runtime-path
          racket/string
          racket/async-channel
-         racket/match
          (prefix-in dto: "../racket/taskly/dto.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt"))
 
@@ -20,18 +19,23 @@
          dto->json
          rpc/json)
 
-(define-runtime-path schema-path "../rivet-schema.json")
+(define-runtime-path schema-path "../glaze-schema.json")
 
 (define schema
-  (call-with-input-file schema-path read-json))
+  (hash-ref (call-with-input-file schema-path read-json) 'schema))
 
 (define record-table
   (for/hash ([r (in-list (hash-ref schema 'records))])
     (values (hash-ref r 'name) r)))
 
 (define rpc-table
-  (for/hash ([r (in-list (hash-ref schema 'rpcs))])
-    (values (hash-ref r 'name) r)))
+  (for/hash ([command (in-list (hash-ref schema 'commands))]
+             #:when (string-prefix? (hash-ref command 'name) "rpc"))
+    (define name (hash-ref command 'name))
+    (define suffix (substring name 3))
+    (values (string-append (string-downcase (substring suffix 0 1))
+                           (substring suffix 1))
+            command)))
 
 (define (rpc-names)
   (sort (hash-keys rpc-table) string<?))
@@ -65,9 +69,9 @@
   (check-equal? (kebab->camel "id") "id")
   (check-equal? (camel->kebab "listId") "list-id")
   (check-equal? (camel->kebab "showCompleted") "show-completed")
-  (for ([r (in-list (hash-ref schema 'rpcs))])
-    (for ([a (in-list (hash-ref r 'arguments))])
-      (check-equal? (camel->kebab (kebab->camel (hash-ref a 'name)))
+  (for ([r (in-list (hash-values rpc-table))])
+    (for ([a (in-list (hash-ref r 'parameters))])
+      (check-equal? (kebab->camel (camel->kebab (hash-ref a 'name)))
                     (hash-ref a 'name)))))
 
 ;; ---- JSON -> DTO --------------------------------------------------------
@@ -91,8 +95,8 @@
   (match (hash-ref t 'kind)
     ["scalar"
      (match (hash-ref t 'name)
-       ["Void" (void)]
-       ["Any" v]
+       ["Null" (void)]
+       ["Value" v]
        ["Int64"
         (unless (exact-integer? v)
           (error 'rpc/json "expected integer, got: ~e" v))
@@ -116,14 +120,14 @@
        (error 'rpc/json "expected array, got: ~e" v))
      (for/list ([x (in-list v)])
        (json->dto x (hash-ref t 'element)))]
-    ["record"
+    ["reference"
      (unless (hash? v)
        (error 'rpc/json "expected object for record ~a, got: ~e"
               (hash-ref t 'name) v))
      (define rec (hash-ref record-table (hash-ref t 'name)))
      (apply (hash-ref constructors (hash-ref t 'name))
             (for/list ([f (in-list (hash-ref rec 'fields))])
-              (define key (string->symbol (kebab->camel (hash-ref f 'name))))
+              (define key (string->symbol (hash-ref f 'name)))
               (json->dto (hash-ref v key 'null) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
@@ -133,21 +137,21 @@
   (match (hash-ref t 'kind)
     ["scalar"
      (match (hash-ref t 'name)
-       ["Void" 'null]
-       ["Any" (if (void? v) 'null v)]
+       ["Null" 'null]
+       ["Value" (if (void? v) 'null v)]
        [else (if (void? v) 'null v)])]
     ["optional"
      (if (void? v) 'null (dto->json v (hash-ref t 'element)))]
     ["list"
      (for/list ([x (in-list v)])
        (dto->json x (hash-ref t 'element)))]
-    ["record"
+    ["reference"
      (define rec (hash-ref record-table (hash-ref t 'name)))
      (define fields (hash-ref rec 'fields))
      (for/hash ([f (in-list fields)])
        (define name (hash-ref f 'name))
-       (values (string->symbol (kebab->camel name))
-               (dto->json (dto:record-ref v (string->symbol name)) (hash-ref f 'type))))]
+       (values (string->symbol name)
+               (dto->json (dto:record-ref v (string->symbol (camel->kebab name))) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
 ;; A persistent application-owned worker keeps SQLite connections and
@@ -211,8 +215,8 @@
 (define (rpc/json name args)
   (define spec (rpc-spec name))
   (define arguments
-    (for/list ([a (in-list (hash-ref spec 'arguments))])
-      (define key (string->symbol (kebab->camel (hash-ref a 'name))))
+    (for/list ([a (in-list (hash-ref spec 'parameters))])
+      (define key (string->symbol (hash-ref a 'name)))
       (json->dto (hash-ref args key 'null) (hash-ref a 'type))))
   (on-business-worker
    (lambda ()
