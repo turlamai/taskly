@@ -30,7 +30,7 @@
 (current-taskly-home (make-temporary-file "taskly-verify-~a" 'directory))
 ;; The update feed is pinned to a closed port so journey j18 sees a real,
 ;; deterministic failed attempt instead of the live manifest (same seam as
-;; backend-wire-test.rkt).
+;; business-contract-test.rkt).
 (current-update-base-url "https://127.0.0.1:9/taskly")
 
 ;; Open the in-page journey harness gate for this verifier only.

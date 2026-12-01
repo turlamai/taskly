@@ -25,7 +25,7 @@
 (unless (system* raco "test" "racket/tests/release-update-test.rkt")
   (error 'taskly-acceptance "release-update suite failed"))
 
-;; The evidence path is the one declared in rivet-acceptance.rktd —
+;; The evidence path is the one declared in taskly-acceptance.rktd —
 ;; each platform's acceptance run executes on its own runner, so the
 ;; single path carries that run's record.
 (define evidence-directory

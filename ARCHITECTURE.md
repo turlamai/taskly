@@ -110,7 +110,7 @@ taskly/
 │   │   ├── reminder.rkt     # reminder decisions + delivery acknowledgement state
 │   │   ├── db.rkt
 │   │   ├── service.rkt
-│   │   ├── rivet-schema.rkt
+│   │   ├── dto.rkt
 │   │   ├── backend.rkt      # Rivet backend entry (typed RPC surface)
 │   │   ├── cli.rkt          # agent CLI (taskly list|add|…)
 │   │   ├── updater.rkt      # update feed client (shared/spec/UPDATE.md)
@@ -118,8 +118,8 @@ taskly/
 │   └── tests/
 │       ├── core-test.rkt
 │       ├── backend-test.rkt
-│       ├── backend-wire-test.rkt
-│       ├── rivet-schema-test.rkt
+│       ├── business-contract-test.rkt
+│       ├── dto-test.rkt
 │       ├── updater-test.rkt
 │       └── cli-update-test.rkt
 ├── backend/           # glaze adapter: typed routes, RVT1 pipes, thin host, e2e gate
@@ -135,7 +135,7 @@ taskly/
 ├── rivet.rktd         # release identity metadata
 ├── rivet-schema.json  # RPC contract (unchanged by the host rewrite)
 ├── glaze-schema.json  # generated typed-route baseline
-├── rivet-acceptance.rktd  # executable acceptance contract
+├── taskly-acceptance.rktd  # executable acceptance contract
 └── verify.rkt         # real-window smoke + §6 journey verdicts
 ```
 
