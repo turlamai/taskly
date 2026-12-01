@@ -28,20 +28,16 @@ def camel(name: str) -> str:
 def type_ok(rivet_t: dict, glaze_t: dict, where: str, errors: list) -> None:
     """rivet type vs glaze transport type at the boundary."""
     rk = rivet_t["kind"]
-    gk = glaze_t.get("kind")
-    if rk == "scalar" and rivet_t["name"] in ("String", "Int64", "Bool"):
-        if gk != "scalar" or glaze_t.get("name") != rivet_t["name"]:
-            errors.append(f"{where}: expected scalar {rivet_t['name']}, got {glaze_t}")
+    expected_kind = "reference" if rk == "record" else rk
+    if glaze_t.get("kind") != expected_kind:
+        errors.append(f"{where}: expected {expected_kind}, got {glaze_t}")
         return
-    if rk == "optional":
-        if gk != "optional":
-            errors.append(f"{where}: expected optional, got {glaze_t}")
-            return
+    if rk in ("optional", "list"):
         type_ok(rivet_t["element"], glaze_t["element"], where + ".element", errors)
-        return
-    # record / list / Any / Void ride GValue (scalar Value) at the boundary.
-    if gk != "scalar" or glaze_t.get("name") != "Value":
-        errors.append(f"{where}: expected Value boundary for {rivet_t}, got {glaze_t}")
+    else:
+        expected = {"Void": "Null", "Any": "Value"}.get(rivet_t["name"], rivet_t["name"])
+        if glaze_t.get("name") != expected:
+            errors.append(f"{where}: expected {expected}, got {glaze_t}")
 
 
 def main() -> int:
@@ -81,6 +77,20 @@ def main() -> int:
                 errors.append(f"{name}: parameter {p['name']} != {want}")
             type_ok(a["type"], p["type"], f"{name}.{want}", errors)
         type_ok(rpc["result"], cmd["result"], f"{name} result", errors)
+
+    records = {r["name"]: r for r in glaze["schema"]["records"]}
+    for record in rivet["records"]:
+        actual = records.get(record["name"])
+        if actual is None:
+            errors.append(f"missing Glaze record: {record['name']}")
+            continue
+        if len(actual["fields"]) != len(record["fields"]):
+            errors.append(f"{record['name']}: field count mismatch")
+            continue
+        for a, b in zip(record["fields"], actual["fields"]):
+            if camel(a["name"]) != b["name"]:
+                errors.append(f"{record['name']}: field name mismatch")
+            type_ok(a["type"], b["type"], record["name"] + "." + a["name"], errors)
 
     # Generated client must match the schema: capture the committed file,
     # regenerate once, compare. A difference means the client was stale.
