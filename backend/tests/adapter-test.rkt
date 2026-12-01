@@ -17,6 +17,7 @@
 
 (define root (make-temporary-file "taskly-adapter-~a" 'directory))
 (current-taskly-home root)
+(start-business-worker!)
 
 
 ;; The adapter surface must equal the schema surface (the python gate

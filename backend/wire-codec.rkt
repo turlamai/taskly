@@ -19,6 +19,8 @@
          racket/match
          racket/runtime-path
          racket/string
+         racket/async-channel
+         racket/match
          (prefix-in dto: "../racket/taskly/rivet-schema.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt"))
 
@@ -158,8 +160,33 @@
                (wire->json (dto:record-ref v (string->symbol name)) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
-;; Serialize direct calls, preserving the former single-request ordering.
-(define call-lock (make-semaphore 1))
+;; A persistent application-owned worker keeps SQLite connections and
+;; updater threads outside the short-lived Glaze request custodians.
+(define requests (make-async-channel))
+(define worker-lock (make-semaphore 1))
+(define worker (box #f))
+(define (start-business-worker!)
+  (call-with-semaphore
+   worker-lock
+   (lambda ()
+     (unless (unbox worker)
+       (set-box! worker
+         (thread
+          (lambda ()
+            (let loop ()
+              (match-define (list thunk reply) (async-channel-get requests))
+              (with-handlers ([exn:fail? (lambda (e) (async-channel-put reply (cons 'error e)))])
+                (async-channel-put reply (cons 'ok (thunk))))
+              (loop)))))))))
+(provide start-business-worker!)
+(define (on-business-worker thunk)
+  (unless (unbox worker) (error 'taskly "business worker not started"))
+  (define reply (make-async-channel))
+  (async-channel-put requests (list thunk reply))
+  (match (async-channel-get reply)
+    [(cons 'ok v) v]
+    [(cons 'error e) (raise e)]))
+
 (define handlers
   (hash
    "open_database" engine:open_database
@@ -197,8 +224,7 @@
     (for/list ([a (in-list (hash-ref spec 'arguments))])
       (define key (string->symbol (kebab->camel (hash-ref a 'name))))
       (json->wire (hash-ref args key 'null) (hash-ref a 'type))))
-  (call-with-semaphore
-   call-lock
+  (on-business-worker
    (lambda ()
      (with-handlers ([exn:fail?
                       (lambda (e)

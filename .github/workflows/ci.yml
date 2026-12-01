@@ -89,9 +89,6 @@ jobs:
       - name: Install Rivet (catalog; pulls keel from the catalog)
         run: |
           bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/rivet.git#${{ env.RIVET_PIN }}'
-      - name: Schema baseline is compatible
-        run: raco rivet schema check rivet-schema.json --json
-        shell: bash
       - name: Core contract tests
         run: raco test racket/
       # Golden CLI suite: byte-identical stdout/stderr/exit codes

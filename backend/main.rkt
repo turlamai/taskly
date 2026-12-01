@@ -496,7 +496,7 @@
 
 (define (start-engine!)
   (unless engine-started?
-    (void)
+    (start-business-worker!)
     (set! engine-started? #t)))
 
 (module+ main
