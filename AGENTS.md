@@ -36,7 +36,7 @@ inputs must be reported as unverified, not silently claimed current.
 
 ## 这是什么
 
-Taskly 是 Rivet 架构的待办应用（monorepo）：**一个 Racket CS 领域核心 + 单一 glaze 宿主（web UI）**。宿主只渲染和交互，全部业务逻辑在核心，两端经 Rivet 的类型化 RPC（RVT1）通信；glaze 适配器把 RVT1 进程内 pipe 对暴露为 typed 路由（native GLZ1 carrier 或显式 HTTP dev adapter）。
+Taskly 是基于 Glaze 的待办应用（monorepo）：**独立 Racket 业务层 + 单一 Glaze 宿主（web UI）**。业务通过 Glaze 类型化路由进入持久业务 Worker；SQLite 连接由该 Worker 持有。
 
 | 组件 | 技术 | 目录 | 验证状态 |
 |---|---|---|---|
@@ -44,14 +44,14 @@ Taskly 是 Rivet 架构的待办应用（monorepo）：**一个 Racket CS 领域
 | glaze 适配器 + 薄宿主 | Racket（glaze pin） | `backend/` | ✅ 三平台 CI + 真窗 verify |
 | Web UI（唯一界面） | TypeScript + Vite | `apps/desktop/`（+ `packages/core/` 生成客户端） | ✅ 三平台真窗 §6 全旅程 |
 
-`packages/core/src/rpc.ts` 由 `scripts/gen-rpc-types.py` 从 `rivet-schema.json` 生成，`glaze-schema.json` 由 `raco glaze schema write` 生成，**都不要手改**；`scripts/check-rpc-surface.py` 门禁路由/生成客户端/契约三者对齐。架构决策记录：`ARCHITECTURE.md`；三平台原生宿主迁移史只在 git 历史（原生线止于 `51c9c1c`，glaze 换线见 issue #141）。发现 rivet/glaze 能力缺口直接提上游 issue/PR。
+`packages/core/src/rpc.ts` 由 `scripts/gen-rpc-types.py` 从 `glaze-schema.json` 生成，`glaze-schema.json` 由 `raco glaze schema write` 生成，**都不要手改**；`scripts/check-rpc-surface.py` 门禁路由/生成客户端/契约三者对齐。架构决策记录：`ARCHITECTURE.md`；三平台原生宿主迁移史只在 git 历史（原生线止于 `51c9c1c`，glaze 换线见 issue #141）。发现 rivet/glaze 能力缺口直接提上游 issue/PR。
 
 ## 快速命令
 
 ```bash
 # 核心（任何平台）
 raco test racket/         # 契约测试
-racket scripts/acceptance/run-suites.rkt  # 当前平台完整验收：契约、RVT1、glaze 构建、真窗 §6 旅程、更新
+racket scripts/acceptance/run-suites.rkt  # 当前平台完整验收：契约、业务接口、glaze 构建、真窗 §6 旅程、更新
 racket verify.rkt         # 真窗冒烟 + §6 全旅程（需图形会话；Linux CI 用 dbus+xvfb）
 scripts/taskly-cli.sh list --json                          # dev CLI（系统 racket）
 python3 shared/cli-golden/runner.py --binary scripts/taskly-cli.sh   # 63 例 golden 套件（--record 重录）
@@ -63,7 +63,7 @@ python3 scripts/gen-rpc-types.py           # 重生成 packages/core/src/rpc.ts
 raco glaze build --entry backend/main.rkt --name Taskly --version "$(cat VERSION)" --identifier app.taskly.Taskly --out dist
 
 # 发布链
-bash scripts/check-release-version.sh [tag]   # VERSION == rivet.rktd == version.rkt == info.rkt == package.json == tag；另核 CHANGELOG 段、build 号、更新 key id
+bash scripts/check-release-version.sh [tag]   # VERSION == product.rktd == version.rkt == info.rkt == package.json == tag；另核 CHANGELOG 段、build 号、更新 key id
 scripts/make-update-manifest.sh v<ver> <dist-dir>   # 签名更新清单（Ed25519，需 OpenSSL 3）
 
 # i18n / emoji 单源同步
@@ -81,7 +81,7 @@ requirement、放宽断言、改 golden 期望或用 CLI 代替 GUI 行为来让
 required suite 只要在声明平台未执行、超时、失败或没有生成本次运行的新证据，
 就不能称为完成。真窗旅程的门禁与平台例外声明在 PRODUCT-SPEC §6。
 
-发布 = 改 `VERSION` + `rivet.rktd` + `racket/taskly/version.rkt` + `package.json` + `CHANGELOG.md`（同值）→ 推 tag `v*`，release.yml 自动打包三平台 + SHA256SUMS + 签名 update manifest（馈送保持 rivet 格式，`raco rivet sign-manifest` 签名）。
+发布 = 改 `VERSION` + `product.rktd` + `racket/taskly/version.rkt` + `package.json` + `CHANGELOG.md`（同值）→ 推 tag `v*`，release.yml 自动打包三平台 + SHA256SUMS + 签名 update manifest（馈送保持 rivet 格式，`raco rivet sign-manifest` 签名）。
 
 ## 实现路由（agent 按任务读真源）
 
@@ -117,7 +117,7 @@ required suite 只要在声明平台未执行、超时、失败或没有生成�
 taskly/
 ├── racket/taskly/      Racket CS 领域核心：db · cli · service · date-parser · validation · backend（RPC 契约）
 ├── racket/tests/       核心契约测试（raco test racket/）
-├── backend/            glaze 适配器：typed 路由 · RVT1 pipe 对 · 薄宿主（tray/hotkey/capture/autostart）· e2e 门禁
+├── backend/            glaze 适配器：typed 路由 · 持久业务 Worker · 薄宿主（tray/hotkey/capture/autostart）· e2e 门禁
 ├── apps/desktop/       唯一 web UI（Vite + TS；store/main/database-flow/settings/e2e harness）
 ├── packages/core/      生成客户端 rpc.ts + 双传输 bridge（native GLZ1 / HTTP fetch+SSE）
 ├── shared/
@@ -130,7 +130,7 @@ taskly/
 ├── site/               GitHub Pages 站点（taskly.jrtx.site，pages.yml 部署）
 ├── docs/               用户文档（USER-GUIDE 等 .md）
 ├── .github/workflows/  ci.yml（contract·frontend·core+golden·三平台适配器·package-smoke）· acceptance.yml（三平台真窗全 suites）· release.yml（三平台打包+签名清单）
-├── VERSION + rivet.rktd + racket/taskly/version.rkt + package.json  版本同源（发版前必须同值）
+├── VERSION + product.rktd + racket/taskly/version.rkt + package.json  版本同源（发版前必须同值）
 ├── taskly-acceptance.rktd  可执行验收契约（run-suites.rkt 执行）
 ├── verify.rkt          真窗冒烟 + §6 全旅程 verdicts
 ├── ARCHITECTURE.md     架构决策记录

@@ -31,8 +31,8 @@ quick-capture window).
 | reminder eligibility, startup summary, session de-duplication and handoff state | Racket core |
 | task/list state transitions | Racket core |
 | CLI semantics and exit classification | Racket core |
-| RPC/state/events contract, typed DTO schema | Rivet (`rivet-schema.json`) |
-| Racket CS embedding/lifecycle, typed routes, RVT1 transport | glaze adapter (`backend/`) |
+| RPC/state/events contract, typed DTO schema | Glaze (`glaze-schema.json`) |
+| Racket CS embedding/lifecycle, typed routes, GLZ1 transport | glaze adapter (`backend/`) |
 | view composition, drafts, autosave, undo staging | web UI (`apps/desktop/`) |
 | IME, keyboard, accessibility | web platform (single host, all OSes) |
 | file dialogs, tray, global hotkey, autostart, capture window | glaze thin host (`backend/`) |
@@ -53,17 +53,17 @@ Store (snapshot + staged delete + preview generation)
 Generated typed client (packages/core/src/rpc.ts)
     │  native GLZ1 carrier ── or ── HTTP fetch (dev adapter)
     ▼
-glaze typed route (backend/main.rkt, 1:1 rivet-schema.json)
+glaze typed route (backend/main.rkt, 1:1 glaze-schema.json)
     │
     ▼
-In-process RVT1 pipe pair → embedded Racket Taskly service
+Persistent business worker → native Racket Taskly service
     │
     ├── validation / date / commands
     ├── SQLite v4 repository
     └── state + domain events (`changed` publish)
     │
     ▼
-Rivet response / glaze event bus (GLZ1 push or SSE)
+Glaze JSON response / event bus (GLZ1 push or SSE)
     │
     ▼
 Store refresh → render (search stays owner; drafts survive)
@@ -111,7 +111,7 @@ taskly/
 │   │   ├── db.rkt
 │   │   ├── service.rkt
 │   │   ├── dto.rkt
-│   │   ├── backend.rkt      # Rivet backend entry (typed RPC surface)
+│   │   ├── backend.rkt      # Native Racket business functions
 │   │   ├── cli.rkt          # agent CLI (taskly list|add|…)
 │   │   ├── updater.rkt      # update feed client (shared/spec/UPDATE.md)
 │   │   └── version.rkt
@@ -122,7 +122,7 @@ taskly/
 │       ├── dto-test.rkt
 │       ├── updater-test.rkt
 │       └── cli-update-test.rkt
-├── backend/           # glaze adapter: typed routes, RVT1 pipes, thin host, e2e gate
+├── backend/           # glaze adapter: typed routes, persistent business worker, thin host, e2e gate
 │   └── tests/         # adapter contract test (headless, every platform)
 ├── apps/desktop/      # the single web UI (Vite + TS) + in-page acceptance harness
 ├── packages/core/     # generated rpc.ts + dual-transport bridge
@@ -132,8 +132,8 @@ taskly/
 ├── flatpak/           # Linux Flatpak packaging (glaze payload)
 ├── docs/              # user guides + handoff/benchmark notes
 ├── site/              # GitHub Pages product site
-├── rivet.rktd         # release identity metadata
-├── rivet-schema.json  # RPC contract (unchanged by the host rewrite)
+├── product.rktd         # release identity metadata
+├── glaze-schema.json  # canonical Glaze API contract
 ├── glaze-schema.json  # generated typed-route baseline
 ├── taskly-acceptance.rktd  # executable acceptance contract
 └── verify.rkt         # real-window smoke + §6 journey verdicts
