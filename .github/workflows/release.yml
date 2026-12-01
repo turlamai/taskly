@@ -456,6 +456,34 @@ jobs:
             --out dist
           test -f dist/Taskly.msi
           mv dist/Taskly.msi "taskly-$VERSION-windows-x64.msi"
+      # Exercise the exact packaged runtime as Explorer would, without inherited
+      # console handles (glaze#173, taskly#155). Use the same pinned test as
+      # the framework; a failed smoke must block publication.
+      - name: Checkout pinned Glaze smoke test
+        uses: actions/checkout@v4
+        with:
+          repository: turlamai/glaze
+          ref: ${{ env.GLAZE_PIN }}
+          path: .glaze-smoke
+          persist-credentials: false
+      - name: Windows packaged startup without console
+        shell: pwsh
+        env:
+          GLAZE_DEBUG: '0'
+        run: |
+          & ./.glaze-smoke/scripts/windows-console-smoke.ps1 -Exe dist/Taskly.exe
+      - name: Windows console detector control
+        shell: pwsh
+        env:
+          GLAZE_DEBUG: '1'
+        run: |
+          & ./.glaze-smoke/scripts/windows-console-smoke.ps1 -Exe dist/Taskly.exe -Seconds 10 -ExpectConsole
+      - name: Windows MSI install, launch and uninstall smoke
+        shell: pwsh
+        env:
+          GLAZE_DEBUG: '0'
+        run: |
+          & ./scripts/ci/windows-msi-launch-smoke.ps1 -Msi "taskly-$env:VERSION-windows-x64.msi" -ConsoleSmoke ./.glaze-smoke/scripts/windows-console-smoke.ps1
       - name: Portable zip
         shell: pwsh
         run: |
