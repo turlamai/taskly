@@ -6,10 +6,10 @@
          "../taskly/config.rkt"
          "../taskly/model.rkt"
          "../taskly/paths.rkt"
-         "../taskly/rivet-schema.rkt"
+         "../taskly/dto.rkt"
          "../taskly/service.rkt")
 
-(define temp-root (make-temporary-file "taskly-rivet-schema-~a" 'directory))
+(define temp-root (make-temporary-file "taskly-dto-~a" 'directory))
 
 (dynamic-wind
  void

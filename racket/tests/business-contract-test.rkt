@@ -3,7 +3,7 @@
 ;; so the existing task, list, lifecycle and error assertions remain intact.
 (require rackunit racket/file racket/list racket/path racket/string
          "../taskly/backend.rkt"
-         (prefix-in dto: "../taskly/rivet-schema.rkt")
+         (prefix-in dto: "../taskly/dto.rkt")
          "../taskly/paths.rkt" "../taskly/updater.rkt" "../taskly/version.rkt")
 (define root (make-temporary-file "taskly-contract-~a" 'directory))
 (current-taskly-home root)

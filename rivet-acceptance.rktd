@@ -20,13 +20,13 @@
                          "racket/tests/backend-test.rkt"
                          "racket/tests/cli-update-test.rkt"
                          "racket/tests/core-test.rkt"
-                         "racket/tests/rivet-schema-test.rkt"
+                         "racket/tests/dto-test.rkt"
                          "racket/tests/updater-test.rkt"))
              (timeout-seconds . 600))
-     #hasheq((id . embedded-wire)
+     #hasheq((id . business-contract)
              (kind . bridge)
              (platforms . (windows macos linux))
-             (command . ("raco" "test" "racket/tests/backend-wire-test.rkt"))
+             (command . ("raco" "test" "racket/tests/business-contract-test.rkt"))
              (timeout-seconds . 300))
      #hasheq((id . adapter-contract)
              (kind . contract)

@@ -13,7 +13,7 @@
          "errors.rkt"
          "model.rkt"
          "paths.rkt"
-         "rivet-schema.rkt"
+         "dto.rkt"
          "service.rkt"
          "updater.rkt"
          "validation.rkt")

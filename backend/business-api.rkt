@@ -11,7 +11,7 @@
          racket/string
          racket/async-channel
          racket/match
-         (prefix-in dto: "../racket/taskly/rivet-schema.rkt")
+         (prefix-in dto: "../racket/taskly/dto.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt"))
 
 (provide rpc-spec
