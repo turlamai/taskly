@@ -19,7 +19,6 @@
          racket/match
          racket/runtime-path
          racket/string
-         (only-in rivet/backend record-ref)
          (prefix-in dto: "../racket/taskly/rivet-schema.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt"))
 
@@ -156,7 +155,7 @@
      (for/hash ([f (in-list fields)])
        (define name (hash-ref f 'name))
        (values (string->symbol (kebab->camel name))
-               (wire->json (record-ref v (string->symbol name)) (hash-ref f 'type))))]
+               (wire->json (dto:record-ref v (string->symbol name)) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
 ;; Serialize direct calls, preserving the former single-request ordering.

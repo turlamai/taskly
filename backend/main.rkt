@@ -47,18 +47,6 @@
 ;; The engine publishes `changed` on every mutation (publish! in
 ;; racket/taskly/backend.rkt); relay it onto the glaze bus so both the
 ;; native GLZ1 carrier and the HTTP SSE endpoint push it to every window.
-;; Payloads must be JSON-serializable: the engine DTO can carry #<void>
-;; for unset optionals, which would kill an SSE connection mid-stream, so
-;; normalize recursively (void → null) before broadcasting.
-(define (json-safe v)
-  (cond
-    [(void? v) 'null]
-    [(hash? v)
-     (for/hash ([(k val) (in-hash v)])
-       (values (if (symbol? k) k (json-safe k)) (json-safe val)))]
-    [(list? v) (map json-safe v)]
-    [(pair? v) (cons (json-safe (car v)) (json-safe (cdr v)))]
-    [else v]))
 (engine:set-change-handler!
  (lambda (_snapshot)
    (bus-broadcast! bus 'changed 'null)))

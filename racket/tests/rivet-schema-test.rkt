@@ -2,7 +2,6 @@
 
 (require rackunit
          racket/file
-         rivet/backend
          "../taskly/clock.rkt"
          "../taskly/config.rkt"
          "../taskly/model.rkt"
@@ -16,9 +15,6 @@
  void
  (lambda ()
    (parameterize ([current-taskly-home temp-root])
-     (define names
-       (map (lambda (entry) (hash-ref entry 'name)) (record-schema)))
-     (check-equal? names '("AppInfo" "BackupPreview" "QuickAddParse" "ReminderDecision" "Settings" "SmartCounts" "Snapshot" "Subtask" "Task" "TodoList" "UpdateCheck" "UpdateState"))
 
      ;; AppInfo (#157 About): five positional fields, read back by name.
      (define info (AppInfo "0.0.0-test" "windows" "x64" "db.sqlite3" "config.ini"))

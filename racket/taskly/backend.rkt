@@ -1,7 +1,6 @@
 #lang racket/base
 
-(require rivet/backend
-         json
+(require json
          racket/date
          racket/file
          racket/format
@@ -19,9 +18,7 @@
          "updater.rkt"
          "validation.rkt")
 
-(provide start
-         start-stdio
-         set-change-handler!
+(provide set-change-handler!
          open_database
          create_database
          migrate_database
@@ -52,58 +49,7 @@
          update_state
          app_info)
 
-;; Rivet's diagnostic sink defaults to current-error-port. A Windows
-;; GUI-subsystem process has no console, and the embedded Chez runtime
-;; lazily allocates one on the first stderr write — the black console
-;; window users saw open before the app window, streaming RVT1 protocol
-;; records (on mac/Linux stderr lands in a terminal or /dev/null, so it
-;; never showed there). Diagnostics keep their value as JSONL appended to
-;; ~/.taskly/diagnostics.log instead; stderr is never touched, so no
-;; console is ever allocated. Rivet already swallows sink exceptions, so
-;; an unwritable path drops records rather than failing the backend.
-(define diagnostics-port (box #f))
-(define diagnostics-lock (make-semaphore 1))
-
-(define (diagnostics-log-path)
-  (build-path (taskly-directory) "diagnostics.log"))
-
-(define (diagnostic-timestamp)
-  ;; Local ISO-8601 (no zone suffix): machine-sortable, human-readable.
-  (define d (seconds->date (current-seconds) #f))
-  (format "~a-~a-~aT~a:~a:~a"
-          (date-year d)
-          (~r (date-month d) #:min-width 2 #:pad-string "0")
-          (~r (date-day d) #:min-width 2 #:pad-string "0")
-          (~r (date-hour d) #:min-width 2 #:pad-string "0")
-          (~r (date-minute d) #:min-width 2 #:pad-string "0")
-          (~r (date-second d) #:min-width 2 #:pad-string "0")))
-
-(define (taskly-diagnostic-sink record)
-  (call-with-semaphore
-   diagnostics-lock
-   (lambda ()
-     (define out
-       (or (unbox diagnostics-port)
-           (let ([port
-                  (begin
-                    ;; The directory may not exist yet during the very first
-                    ;; handshake (open_database creates it right after).
-                    (with-handlers ([exn:fail? void])
-                      (make-directory* (taskly-directory)))
-                    (open-output-file (diagnostics-log-path)
-                                      #:exists 'append))])
-             (set-box! diagnostics-port port)
-             port)))
-     (write-json (hash-set record 'ts (diagnostic-timestamp)) out)
-     (newline out)
-     (flush-output out))))
-
-;; Module top level: runs on the boot thread that later invokes `start`,
-;; so serve-fds picks this sink up as its default.
-(current-rivet-diagnostic-sink taskly-diagnostic-sink)
-
 (define current-service (box #f))
-(define-event changed)
 
 (define change-handler (box #f))
 (define (set-change-handler! handler) (set-box! change-handler handler))
@@ -115,12 +61,12 @@
 (define (publish! service)
   (define snapshot (snapshot->dto service))
   (define handler (unbox change-handler))
-  (if handler (handler snapshot) (changed snapshot)))
+  (when handler (handler snapshot)))
 
 ;; PRODUCT-SPEC §2a: opening must never create a replacement for a missing
 ;; file nor adopt a foreign database — the gate's recovery flow depends on
 ;; both. The CLI keeps its own open-or-create semantics (CLI-SPEC).
-(define-rpc (open_database [path : String] : Snapshot)
+(define (open_database path)
   (define complete (path->complete-path path))
   (unless (file-exists? complete)
     (raise-taskly 'database 4 (format "database file not found: ~a" complete)))
@@ -153,7 +99,7 @@
 ;; Exclusive create (PRODUCT-SPEC §2a / DATA-FORMAT §7): an explicitly chosen
 ;; folder + entered name → <folder>/taskly.sqlite. Existing targets are
 ;; rejected before anything is written; a failure leaves no file behind.
-(define-rpc (create_database [folder : String] [name : String] : Snapshot)
+(define (create_database folder name)
   (define clean-name (validate-database-name! name))
   (when (string=? (string-trim folder) "")
     (raise-taskly 'validation 2 "Please choose a folder first."))
@@ -175,7 +121,7 @@
 ;; from → to. All-or-nothing — the source stays open and untouched on any
 ;; failure; success switches the recorded location. The source file remains
 ;; in place (user-managed data).
-(define-rpc (migrate_database [folder : String] : Snapshot)
+(define (migrate_database folder)
   (define service (require-service))
   (define source-path (taskly-db-path (taskly-service-db service)))
   (when (string=? (string-trim folder) "")
@@ -386,7 +332,7 @@
 
 ;; Writes the selected database's lists + tasks to a user-chosen path and
 ;; reports the task count (the settings feedback line shows it).
-(define-rpc (export_backup [path : String] : Int64)
+(define (export_backup path)
   (define service (require-service))
   (define db (taskly-service-db service))
   (define lists (db-lists db))
@@ -408,7 +354,7 @@
 
 ;; Validates without touching the database: the host shows the counts in its
 ;; confirmation dialog (PRODUCT-SPEC §2a two-step restore).
-(define-rpc (preview_backup [path : String] : BackupPreview)
+(define (preview_backup path)
   (define-values (_lists _tasks list-count task-count) (parse-backup-file path))
   (BackupPreview "taskly-backup" 1 list-count task-count))
 
@@ -417,35 +363,27 @@
 ;; re-validation here keeps the database safe even against a changed file.
 ;; Like open/create, the returned snapshot IS the refresh — no event, so the
 ;; direct seam and the wire transport behave identically.
-(define-rpc (restore_backup [path : String] : Snapshot)
+(define (restore_backup path)
   (define service (require-service))
   (define-values (list-entries tasks _lists _task-counts)
     (parse-backup-file path))
   (db-restore-backup! (taskly-service-db service) list-entries tasks)
   (snapshot->dto service))
 
-(define-rpc (close_database : Void)
+(define (close_database)
   (define service (unbox current-service))
   (when service
     (close-taskly-service service)
     (set-box! current-service #f))
   (void))
 
-(define-rpc (load_snapshot [view : String]
-                           [list-id : (Optional Int64)]
-                           [show-completed : Bool]
-                           : Snapshot)
+(define (load_snapshot view list-id show-completed)
   (snapshot->dto (require-service)
                  #:view view
                  #:list-id (optional->false list-id)
                  #:show-completed show-completed))
 
-(define-rpc (add_task [text : String]
-                      [list-id : (Optional Int64)]
-                      [due-date : (Optional String)]
-                      [due-time : (Optional String)]
-                      [notes : (Optional String)]
-                      : Task)
+(define (add_task text list-id due-date due-time notes)
   (define service (require-service))
   (define task
     (service-add-task! service text
@@ -456,37 +394,34 @@
   (publish! service)
   (task->dto task))
 
-(define-rpc (update_task [task : Task] : Task)
+(define (update_task task)
   (define service (require-service))
   (define updated (service-update-task! service (dto->task task)))
   (publish! service)
   (task->dto updated))
 
-(define-rpc (update_task_text [id : Int64] [text : String] : Task)
+(define (update_task_text id text)
   (define service (require-service))
   (define task (service-update-task-text! service id text))
   (publish! service)
   (task->dto task))
 
-(define-rpc (set_completed [id : Int64] [completed : Bool] : Task)
+(define (set_completed id completed)
   (define service (require-service))
   (define task (service-set-completed! service id completed))
   (publish! service)
   (task->dto task))
 
-(define-rpc (delete_task [id : Int64] : Bool)
+(define (delete_task id)
   (define service (require-service))
   (define deleted? (service-delete-task! service id))
   (when deleted? (publish! service))
   deleted?)
 
-(define-rpc (search_tasks [keyword : String] : (List Task))
+(define (search_tasks keyword)
   (map task->dto (service-search (require-service) keyword)))
 
-(define-rpc (create_list [name : String]
-                         [icon : (Optional String)]
-                         [color : (Optional Int64)]
-                         : TodoList)
+(define (create_list name icon color)
   (define service (require-service))
   (define item
     (service-add-list! service name
@@ -495,30 +430,30 @@
   (publish! service)
   (list->dto item))
 
-(define-rpc (update_list [item : TodoList] : TodoList)
+(define (update_list item)
   (define service (require-service))
   (define updated (service-update-list! service (dto->list item)))
   (publish! service)
   (list->dto updated))
 
-(define-rpc (delete_list [id : Int64] : Bool)
+(define (delete_list id)
   (define service (require-service))
   (define deleted? (service-delete-list! service id))
   (when deleted? (publish! service))
   deleted?)
 
-(define-rpc (default_database : String)
+(define (default_database)
   (path->string (resolve-database-path)))
 
 ;; Canonical quick-add/date-expression parsing (CLI-SPEC `--due` grammar).
 ;; Returns `yyyy-MM-dd` for pure-date intents, `yyyy-MM-dd HH:mm:ss`
 ;; otherwise — the 10-char shape IS the pure-date signal. Unparseable input
 ;; raises the validation error; hosts decide how to surface it.
-(define-rpc (parse_due [expression : String] : String)
+(define (parse_due expression)
   (define-values (d t) (parse-due-expression expression))
   (if t (format "~a ~a:00" d t) d))
 
-(define-rpc (parse_quick_add [text : String] : QuickAddParse)
+(define (parse_quick_add text)
   (if (string=? (string-trim text) "")
       (QuickAddParse text (void) (void))
       (let-values ([(clean command) (extract-quick-add-command text)])
@@ -532,17 +467,17 @@
 
 ;; Reminder policy lives in the shared service. Hosts only schedule polls,
 ;; localize the returned decision and perform the native OS handoff.
-(define-rpc (reminder_decisions [startup : Bool] : (List ReminderDecision))
+(define (reminder_decisions startup)
   (map reminder-decision->dto
        (service-reminder-decisions!
         (require-service) startup
         #:now-date (local-date-string)
         #:now-time (local-time-string))))
 
-(define-rpc (acknowledge_reminder [token : String] [phase : String] : Bool)
+(define (acknowledge_reminder token phase)
   (service-acknowledge-reminder! (require-service) token phase))
 
-(define-rpc (get_settings : Settings)
+(define (get_settings)
   (settings->dto))
 
 ;; Keys and values are validated here so hosts can persist preferences
@@ -569,7 +504,7 @@
 ;; (PRODUCT-SPEC §2a — display-only, never registered with the OS).
 (define free-settings '("global-quick-add"))
 
-(define-rpc (set_setting [key : String] [value : String] : Settings)
+(define (set_setting key value)
   (define normalized-key (string-downcase (string-trim key)))
   (unless (or (assoc normalized-key allowed-settings)
               (member normalized-key integer-settings)
@@ -597,7 +532,7 @@
 ;; Raw config read for host-side state that has no Settings slot (e.g. the
 ;; last-update-check throttle, DATA-FORMAT §7). Unset keys read as the empty
 ;; string so hosts parse a single shape ("value or default").
-(define-rpc (get_setting [key : String] : String)
+(define (get_setting key)
   (config-ref (read-config) (string-downcase (string-trim key)) ""))
 
 ;; ------------------------------------------------------------ online update
@@ -619,7 +554,7 @@
 
 ;; Never raises: network/manifest failures surface as status "error" so a
 ;; headless check can't take the host down with it.
-(define-rpc (check_updates : UpdateCheck)
+(define (check_updates)
   (with-handlers
       ([exn:fail?
         (lambda (e)
@@ -631,7 +566,7 @@
 ;; update_state. A second call while a transfer is active is the cancellation
 ;; signal used by the generated clients (keeps the RPC schema backward
 ;; compatible while making the existing Cancel controls real).
-(define-rpc (start_download : Void)
+(define (start_download)
   (with-handlers
       ([exn:fail? (lambda (e) (set-update-error! (exn-message e)))])
     (if (download-running?)
@@ -639,7 +574,7 @@
         (start-download! (taskly-directory))))
   (void))
 
-(define-rpc (update_state : UpdateState)
+(define (update_state)
   (define s (update-state-snapshot))
   (UpdateState
    (hash-ref s 'phase "idle")
@@ -650,32 +585,15 @@
 
 ;; Identity and data locations for the settings 关于 group (#157). Reads
 ;; only release constants and paths; touches no network and no database.
-(define-rpc (app_info : AppInfo)
+(define (app_info)
   (AppInfo app-version
            (symbol->string (platform-symbol))
            (symbol->string (architecture-symbol))
            (path->string (resolve-database-path))
            (path->string (config-file-path))))
 
-;; Native embedded hosts pass anonymous pipe file descriptors here.
-(define (start in-fd out-fd)
-  (serve-fds in-fd out-fd))
-
-;; Test seam: the generated RPC handlers are plain functions; contract
-;; tests import them directly without standing up an RVT1 server.
+;; Direct business contract tests.
 (module+ rpcs
   (provide get_setting set_setting open_database close_database
            create_database migrate_database
            export_backup preview_backup restore_backup))
-
-;; The managed development host speaks the exact same RVT1 protocol over
-;; stdin/stdout. This is deliberately only a transport alternative: the
-;; Taskly service and RPC surface remain identical to the embedded host.
-(define (start-stdio)
-  (serve (current-input-port) (current-output-port)
-         ;; serve's own default sink is `void`; pass the file sink so the
-         ;; managed dev host records diagnostics like the packaged one.
-         #:diagnostic-sink (current-rivet-diagnostic-sink)))
-
-(module+ main
-  (start-stdio))
