@@ -217,6 +217,24 @@ jobs:
           GLAZE_DEBUG: '0'
         run: |
           & ./scripts/ci/windows-msi-launch-smoke.ps1 -Msi dist/Taskly.msi -ConsoleSmoke ./.glaze-smoke/scripts/windows-console-smoke.ps1
+      # Test a real released predecessor, not merely two builds of the same
+      # source. While VERSION is still 0.1.0, a CI-only next-version package
+      # exercises MSI major upgrade without publishing or changing metadata.
+      - name: Windows upgrade from published 0.1.0
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GLAZE_DEBUG: '0'
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'taskly-0.1.0-windows-x64.msi'
+          Invoke-WebRequest -Uri 'https://github.com/turlamai/taskly/releases/download/v0.1.0/taskly-0.1.0-windows-x64.msi' -OutFile $old
+          if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash -ne '6d1dd127a67981821279b2a073c99166eb110dd835c3030f3f44fc25d972e4c5') { throw 'Released predecessor checksum mismatch' }
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ([version]$version -le [version]'0.1.0') { $version = '0.1.1' }
+          & raco glaze build --entry backend/main.rkt --name Taskly --version $version --identifier app.taskly.Taskly --icon assets/taskly.ico --publisher 'Turing Lambda' --replace-upgrade-code '{D828976E-2BC4-5296-A277-674B7AE6F9A7}' --installer --out dist-upgrade
+          if ($LASTEXITCODE -ne 0) { throw 'Upgrade candidate packaging failed' }
+          & ./scripts/ci/windows-msi-launch-smoke.ps1 -Msi dist-upgrade/Taskly.msi -ConsoleSmoke ./.glaze-smoke/scripts/windows-console-smoke.ps1 -PreviousMsi $old -ExpectedVersion $version
+
 
   package-smoke:
     name: Linux package + HTTP adapter smoke
