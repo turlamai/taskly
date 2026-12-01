@@ -19,6 +19,8 @@
          racket/match
          racket/runtime-path
          racket/string
+         (only-in rivet/backend record-ref)
+         (prefix-in dto: "../racket/taskly/rivet-schema.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt"))
 
 (provide rpc-spec
@@ -79,6 +81,21 @@
 
 ;; ---- JSON -> wire --------------------------------------------------------
 
+(define constructors
+  (hash
+   "AppInfo" dto:AppInfo
+   "BackupPreview" dto:BackupPreview
+   "QuickAddParse" dto:QuickAddParse
+   "ReminderDecision" dto:ReminderDecision
+   "Settings" dto:Settings
+   "SmartCounts" dto:SmartCounts
+   "Snapshot" dto:Snapshot
+   "Subtask" dto:Subtask
+   "Task" dto:Task
+   "TodoList" dto:TodoList
+   "UpdateCheck" dto:UpdateCheck
+   "UpdateState" dto:UpdateState))
+
 (define (json->wire v t)
   (match (hash-ref t 'kind)
     ["scalar"
@@ -113,9 +130,10 @@
        (error 'rpc/json "expected object for record ~a, got: ~e"
               (hash-ref t 'name) v))
      (define rec (hash-ref record-table (hash-ref t 'name)))
-     (for/list ([f (in-list (hash-ref rec 'fields))])
-       (define key (string->symbol (kebab->camel (hash-ref f 'name))))
-       (json->wire (hash-ref v key 'null) (hash-ref f 'type)))]
+     (apply (hash-ref constructors (hash-ref t 'name))
+            (for/list ([f (in-list (hash-ref rec 'fields))])
+              (define key (string->symbol (kebab->camel (hash-ref f 'name))))
+              (json->wire (hash-ref v key 'null) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
 ;; ---- wire -> JSON --------------------------------------------------------
@@ -135,12 +153,10 @@
     ["record"
      (define rec (hash-ref record-table (hash-ref t 'name)))
      (define fields (hash-ref rec 'fields))
-     (unless (= (length fields) (length v))
-       (error 'rpc/json "record ~a: wire arity ~a != schema arity ~a"
-              (hash-ref t 'name) (length v) (length fields)))
-     (for/hash ([f (in-list fields)] [x (in-list v)])
-       (values (string->symbol (kebab->camel (hash-ref f 'name)))
-               (wire->json x (hash-ref f 'type))))]
+     (for/hash ([f (in-list fields)])
+       (define name (hash-ref f 'name))
+       (values (string->symbol (kebab->camel name))
+               (wire->json (record-ref v (string->symbol name)) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
 ;; Serialize direct calls, preserving the former single-request ordering.
