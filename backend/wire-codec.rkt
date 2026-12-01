@@ -18,7 +18,8 @@
          racket/file
          racket/match
          racket/runtime-path
-         racket/string)
+         racket/string
+         (prefix-in engine: "../racket/taskly/backend.rkt"))
 
 (provide rpc-spec
          rpc-names
@@ -142,34 +143,51 @@
                (wire->json x (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
-;; ---- one RPC call, JSON in / JSON out ------------------------------------
-;; rvt1-call is injected by backend/main.rkt (avoids a module cycle: the
-;; codec must stay loadable without starting the serve thread).
-
-(define rvt1-call-box (box #f))
-
-(define (set-rvt1-call! proc)
-  (set-box! rvt1-call-box proc))
-
-(provide set-rvt1-call!)
-
+;; Serialize direct calls, preserving the former single-request ordering.
+(define call-lock (make-semaphore 1))
+(define handlers
+  (hash
+   "open_database" engine:open_database
+   "create_database" engine:create_database
+   "migrate_database" engine:migrate_database
+   "export_backup" engine:export_backup
+   "preview_backup" engine:preview_backup
+   "restore_backup" engine:restore_backup
+   "close_database" engine:close_database
+   "load_snapshot" engine:load_snapshot
+   "add_task" engine:add_task
+   "update_task" engine:update_task
+   "update_task_text" engine:update_task_text
+   "set_completed" engine:set_completed
+   "delete_task" engine:delete_task
+   "search_tasks" engine:search_tasks
+   "create_list" engine:create_list
+   "update_list" engine:update_list
+   "delete_list" engine:delete_list
+   "default_database" engine:default_database
+   "parse_due" engine:parse_due
+   "parse_quick_add" engine:parse_quick_add
+   "reminder_decisions" engine:reminder_decisions
+   "acknowledge_reminder" engine:acknowledge_reminder
+   "get_settings" engine:get_settings
+   "set_setting" engine:set_setting
+   "get_setting" engine:get_setting
+   "check_updates" engine:check_updates
+   "start_download" engine:start_download
+   "update_state" engine:update_state
+   "app_info" engine:app_info))
 (define (rpc/json name args)
   (define spec (rpc-spec name))
-  (define wire-args
+  (define arguments
     (for/list ([a (in-list (hash-ref spec 'arguments))])
       (define key (string->symbol (kebab->camel (hash-ref a 'name))))
       (json->wire (hash-ref args key 'null) (hash-ref a 'type))))
-  (define call (unbox rvt1-call-box))
-  (unless call
-    (error 'rpc/json "RVT1 transport not started"))
-  (define-values (result err) (apply call name wire-args))
-  (when err
-    ;; The engine's message is the user-facing message (save-lifecycle
-    ;; contract: the backend's message at the form, never a generic one).
-    ;; glaze answers plain exns with a generic "internal error" on both
-    ;; carriers; bad-param is the framework's typed channel whose message
-    ;; reaches the page (HTTP 400 / native invalid-args), as glaze's own
-    ;; dialog routes use it. The transport code classifies, the engine
-    ;; message informs.
-    (raise (exn:fail:glaze:bad-param (format "~a" err) (current-continuation-marks))))
-  (wire->json result (hash-ref spec 'result)))
+  (call-with-semaphore
+   call-lock
+   (lambda ()
+     (with-handlers ([exn:fail?
+                      (lambda (e)
+                        (raise (exn:fail:glaze:bad-param
+                                (exn-message e) (current-continuation-marks))))])
+       (wire->json (apply (hash-ref handlers name) arguments)
+                   (hash-ref spec 'result))))))

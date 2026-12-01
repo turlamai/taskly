@@ -2,14 +2,8 @@
 
 ;; Taskly glaze backend (#141) — the single web UI's backend adapter.
 ;;
-;; The Racket engine (racket/taskly) is unchanged: this module loads the
-;; production backend, drives it over real in-process RVT1 frames
-;; (backend/rvt1.rkt) and exposes every registered RPC 1:1 as a typed
-;; glaze route. rivet-schema.json remains the single source of the RPC
-;; contract — backend/wire-codec.rkt converts camelCase JSON DTOs to the
-;; schema's field-ordered wire values and back, and
-;; scripts/check-rpc-surface.py gates this route surface against it.
-;;
+;; Glaze routes call business handlers directly, without a pipe or handshake.
+;; DTO conversion is migrated separately.
 ;; Run:  pnpm --filter @taskly/desktop build   (once)
 ;;       racket backend/main.rkt
 ;; Dev:  raco glaze dev  /  TASKLY_TRANSPORT=http for the HTTP adapter.
@@ -33,17 +27,12 @@
          json
          "../racket/taskly/config.rkt" ; read-config / config-language (host prefs)
          "../racket/taskly/version.rkt"
-         ;; Static require: registration happens at load time AND raco exe
-         ;; embeds the engine for packaged builds (a runtime dynamic-require
-         ;; cannot resolve source paths inside the distribution).
+         ;; Static require embeds the business functions in packaged builds.
          (prefix-in engine: "../racket/taskly/backend.rkt")
-         "rvt1.rkt"
          "wire-codec.rkt")
 
 ;; The route list schema tooling reads (glaze.rktd points here).
-;; start-engine! wires the codec to the in-process RVT1 transport — the
-;; app entry and the real-window verifier both call it; schema checks
-;; load this module without starting anything.
+;; The route schema can load without starting a window.
 (provide api start-engine!
          event-bus
          install-host! host-teardown!
@@ -70,9 +59,9 @@
     [(list? v) (map json-safe v)]
     [(pair? v) (cons (json-safe (car v)) (json-safe (cdr v)))]
     [else v]))
-(set-event-handler!
- (lambda (payload)
-   (bus-broadcast! bus 'changed (json-safe payload))))
+(engine:set-change-handler!
+ (lambda (_snapshot)
+   (bus-broadcast! bus 'changed 'null)))
 
 ;; ---- typed RPC surface (1:1 with rivet-schema.json) ----------------------
 ;; Structured DTOs (records/lists) ride GValue at the transport boundary;
@@ -519,8 +508,7 @@
 
 (define (start-engine!)
   (unless engine-started?
-    (set-rvt1-call! rvt1-call)
-    (start-rvt1!)
+    (void)
     (set! engine-started? #t)))
 
 (module+ main

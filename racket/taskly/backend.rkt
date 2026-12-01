@@ -20,7 +20,37 @@
          "validation.rkt")
 
 (provide start
-         start-stdio)
+         start-stdio
+         set-change-handler!
+         open_database
+         create_database
+         migrate_database
+         export_backup
+         preview_backup
+         restore_backup
+         close_database
+         load_snapshot
+         add_task
+         update_task
+         update_task_text
+         set_completed
+         delete_task
+         search_tasks
+         create_list
+         update_list
+         delete_list
+         default_database
+         parse_due
+         parse_quick_add
+         reminder_decisions
+         acknowledge_reminder
+         get_settings
+         set_setting
+         get_setting
+         check_updates
+         start_download
+         update_state
+         app_info)
 
 ;; Rivet's diagnostic sink defaults to current-error-port. A Windows
 ;; GUI-subsystem process has no console, and the embedded Chez runtime
@@ -75,12 +105,17 @@
 (define current-service (box #f))
 (define-event changed)
 
+(define change-handler (box #f))
+(define (set-change-handler! handler) (set-box! change-handler handler))
+
 (define (require-service)
   (or (unbox current-service)
       (error 'taskly "database is not open")))
 
 (define (publish! service)
-  (changed (snapshot->dto service)))
+  (define snapshot (snapshot->dto service))
+  (define handler (unbox change-handler))
+  (if handler (handler snapshot) (changed snapshot)))
 
 ;; PRODUCT-SPEC §2a: opening must never create a replacement for a missing
 ;; file nor adopt a foreign database — the gate's recovery flow depends on
