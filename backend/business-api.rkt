@@ -60,7 +60,7 @@
 
 (define (camel->kebab s)
   (regexp-replace* #rx"([A-Z])" s
-                   (lambda (m) (string-append "-" (string-downcase m)))))
+                   (lambda (m _capture) (string-append "-" (string-downcase m)))))
 
 (module+ test
   (require rackunit)
@@ -98,7 +98,7 @@
        ["Null" (void)]
        ["Value" v]
        ["Int64"
-        (unless (exact-integer? v)
+        (unless (and (exact-integer? v) (<= -9223372036854775808 v 9223372036854775807))
           (error 'rpc/json "expected integer, got: ~e" v))
         v]
        ["Bool"
