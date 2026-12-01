@@ -29,7 +29,7 @@
          "../racket/taskly/version.rkt"
          ;; Static require embeds the business functions in packaged builds.
          (prefix-in engine: "../racket/taskly/backend.rkt")
-         "wire-codec.rkt")
+         "business-api.rkt")
 
 ;; The route list schema tooling reads (glaze.rktd points here).
 ;; The route schema can load without starting a window.

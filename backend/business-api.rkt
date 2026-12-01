@@ -1,17 +1,7 @@
 #lang racket/base
 
-;; Schema-driven JSON <-> RVT1 wire codec (#141).
-;;
-;; rivet-schema.json stays the single source of the RPC contract: record
-;; field order, optional void-encoding and list element types all come
-;; from that file at load time — nothing here hardcodes a DTO shape. The
-;; web side speaks camelCase JSON objects; RVT1 speaks field-ordered
-;; lists with (void) for absent optionals. This module is the only place
-;; the two representations meet.
-;;
-;; The engine itself (racket/taskly) is untouched: the adapter drives the
-;; production backend module over real RVT1 frames (backend/rvt1.rkt),
-;; exactly the path racket/tests/backend-wire-test.rkt exercises.
+;; JSON boundary and persistent application-owned business worker.
+;; No secondary wire protocol or transport handshake.
 
 (require glaze/api      ; exn:fail:glaze:bad-param — message passes both carriers
          json
@@ -26,8 +16,8 @@
 
 (provide rpc-spec
          rpc-names
-         json->wire
-         wire->json
+         json->dto
+         dto->json
          rpc/json)
 
 (define-runtime-path schema-path "../rivet-schema.json")
@@ -80,7 +70,7 @@
       (check-equal? (camel->kebab (kebab->camel (hash-ref a 'name)))
                     (hash-ref a 'name)))))
 
-;; ---- JSON -> wire --------------------------------------------------------
+;; ---- JSON -> DTO --------------------------------------------------------
 
 (define constructors
   (hash
@@ -97,7 +87,7 @@
    "UpdateCheck" dto:UpdateCheck
    "UpdateState" dto:UpdateState))
 
-(define (json->wire v t)
+(define (json->dto v t)
   (match (hash-ref t 'kind)
     ["scalar"
      (match (hash-ref t 'name)
@@ -120,12 +110,12 @@
      ;; Only JSON null means absent — #f and 0 are real values.
      (if (eq? v 'null)
          (void)
-         (json->wire v (hash-ref t 'element)))]
+         (json->dto v (hash-ref t 'element)))]
     ["list"
      (unless (list? v)
        (error 'rpc/json "expected array, got: ~e" v))
      (for/list ([x (in-list v)])
-       (json->wire x (hash-ref t 'element)))]
+       (json->dto x (hash-ref t 'element)))]
     ["record"
      (unless (hash? v)
        (error 'rpc/json "expected object for record ~a, got: ~e"
@@ -134,12 +124,12 @@
      (apply (hash-ref constructors (hash-ref t 'name))
             (for/list ([f (in-list (hash-ref rec 'fields))])
               (define key (string->symbol (kebab->camel (hash-ref f 'name))))
-              (json->wire (hash-ref v key 'null) (hash-ref f 'type))))]
+              (json->dto (hash-ref v key 'null) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
-;; ---- wire -> JSON --------------------------------------------------------
+;; ---- DTO -> JSON --------------------------------------------------------
 
-(define (wire->json v t)
+(define (dto->json v t)
   (match (hash-ref t 'kind)
     ["scalar"
      (match (hash-ref t 'name)
@@ -147,17 +137,17 @@
        ["Any" (if (void? v) 'null v)]
        [else (if (void? v) 'null v)])]
     ["optional"
-     (if (void? v) 'null (wire->json v (hash-ref t 'element)))]
+     (if (void? v) 'null (dto->json v (hash-ref t 'element)))]
     ["list"
      (for/list ([x (in-list v)])
-       (wire->json x (hash-ref t 'element)))]
+       (dto->json x (hash-ref t 'element)))]
     ["record"
      (define rec (hash-ref record-table (hash-ref t 'name)))
      (define fields (hash-ref rec 'fields))
      (for/hash ([f (in-list fields)])
        (define name (hash-ref f 'name))
        (values (string->symbol (kebab->camel name))
-               (wire->json (dto:record-ref v (string->symbol name)) (hash-ref f 'type))))]
+               (dto->json (dto:record-ref v (string->symbol name)) (hash-ref f 'type))))]
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
 ;; A persistent application-owned worker keeps SQLite connections and
@@ -223,12 +213,12 @@
   (define arguments
     (for/list ([a (in-list (hash-ref spec 'arguments))])
       (define key (string->symbol (kebab->camel (hash-ref a 'name))))
-      (json->wire (hash-ref args key 'null) (hash-ref a 'type))))
+      (json->dto (hash-ref args key 'null) (hash-ref a 'type))))
   (on-business-worker
    (lambda ()
      (with-handlers ([exn:fail?
                       (lambda (e)
                         (raise (exn:fail:glaze:bad-param
                                 (exn-message e) (current-continuation-marks))))])
-       (wire->json (apply (hash-ref handlers name) arguments)
+       (dto->json (apply (hash-ref handlers name) arguments)
                    (hash-ref spec 'result))))))

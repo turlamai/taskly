@@ -5,7 +5,7 @@ rivet-schema.json is the single source of the RPC contract. The glaze
 adapter must expose every RPC 1:1 — same names, same argument order,
 camelCase DTO keys, matching scalar/optional types — and nothing else.
 Structured DTOs (records/lists) ride the transport's Value boundary;
-their shapes are enforced by backend/wire-codec.rkt from the same file.
+their shapes are enforced by backend/business-api.rkt from the same file.
 
 Also verifies the generated web client (packages/core/src/rpc.ts) is
 up to date with the schema. Run after any schema/route/client change:

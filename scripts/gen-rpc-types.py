@@ -4,7 +4,7 @@
 rivet-schema.json is the single source of the RPC contract. This generator
 emits the web-side typed client: one interface per record (camelCase DTO
 keys), one typed async function per RPC. The Racket adapter
-(backend/wire-codec.rkt) reads the same file for the wire conversion, and
+(backend/business-api.rkt) reads the same file for the wire conversion, and
 scripts/check-rpc-surface.py gates the glaze route surface against it —
 regenerate with `pnpm gen:rpc` after any schema change and review the diff.
 """
