@@ -22,6 +22,9 @@ let editing: number | null = null;
 type Draft = { text: string; dueDate: string; dueTime: string; priority: number; notes: string };
 let draft: Draft | null = null;
 let openId: number | null = null;
+let detailSession = 0;
+let detailSaveSequence = 0;
+const detailFieldVersions = new Map<string, number>();
 let renderedEpoch = store.currentDatabaseEpoch();
 let renderedDraft: Draft | null = null;
 const savingDrafts = new WeakSet<Draft>();
@@ -387,21 +390,68 @@ function renderSubs(): void {
     : '<span class="muted">' + esc(t('detailNoSubtasks')) + '</span>';
 }
 
-async function persistDetail(mut: (task: Task) => Task): Promise<void> {
+function clearDetailError(field: string): void {
+  const control = $(field);
+  if (!control) return;
+  const errorId = 'detail-error-' + control.id;
+  document.getElementById(errorId)?.remove();
+  control.removeAttribute('aria-invalid');
+  const descriptions = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== errorId);
+  if (descriptions.length) control.setAttribute('aria-describedby', descriptions.join(' '));
+  else control.removeAttribute('aria-describedby');
+}
+
+function clearDetailErrors(): void {
+  detailFieldVersions.clear();
+  $$('#dpop .detail-field-error').forEach(error => {
+    const field = error.id.replace('detail-error-', '');
+    clearDetailError('#' + field);
+  });
+}
+
+function showDetailError(field: string, message: string): void {
+  const control = $(field);
+  if (!control) return;
+  clearDetailError(field);
+  const error = document.createElement('div');
+  error.id = 'detail-error-' + control.id;
+  error.className = 'detail-field-error';
+  error.textContent = message;
+  error.setAttribute('role', 'alert');
+  const anchor = control.closest('.field') || control;
+  anchor.after(error);
+  control.setAttribute('aria-invalid', 'true');
+  const descriptions = control.getAttribute('aria-describedby');
+  control.setAttribute('aria-describedby', descriptions ? descriptions + ' ' + error.id : error.id);
+}
+
+async function persistDetail(field: string, mut: (task: Task) => Task): Promise<boolean> {
   const task = currentDetail();
-  if (!task) return;
+  if (!task) return false;
   const epoch = store.currentDatabaseEpoch();
+  const session = detailSession;
+  const version = ++detailSaveSequence;
+  detailFieldVersions.set(field, version);
+  const current = () => openId === task.id && epoch === store.currentDatabaseEpoch() && detailSession === session;
   try {
     await store.patchTask(task.id, mut);
   } catch (e) {
-    announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e)));
-    return;
+    if (current() && detailFieldVersions.get(field) === version) {
+      const message = t('detailSaveFailed', e instanceof Error ? e.message : String(e));
+      showDetailError(field, message);
+      announce(message);
+    }
+    return false;
   }
+  if (!current()) return false;
+  if (detailFieldVersions.get(field) === version) clearDetailError(field);
   const after = store.taskById(task.id);
-  if (openId === task.id && epoch === store.currentDatabaseEpoch() && after && !store.inView(after)) {
+  if (after && !store.inView(after)) {
     closeDetail(false);
     announce(t('taskMovedOutOfView'));
+    return false;
   }
+  return true;
 }
 
 async function openDetail(id: number): Promise<void> {
@@ -411,6 +461,8 @@ async function openDetail(id: number): Promise<void> {
   const task = store.taskById(id);
   if (!task) return;
   if (openId === id) { closeDetail(true); return; }
+  detailSession++;
+  clearDetailErrors();
   openId = id;
   delArmed = false;
   $('#fDelete')!.textContent = t('taskDelete');
@@ -422,6 +474,8 @@ async function openDetail(id: number): Promise<void> {
 
 function closeDetail(refocus: boolean): void {
   const id = openId;
+  detailSession++;
+  clearDetailErrors();
   openId = null;
   $('#dpop')!.hidden = true;
   $$('.row.sel').forEach((r) => r.classList.remove('sel'));
@@ -630,24 +684,24 @@ function bind(): void {
   /* detail fields — per-field autosave */
   $('#fTitle')!.addEventListener('change', () => {
     const v = $<HTMLInputElement>('#fTitle')!.value.trim();
-    if (v) void persistDetail((task) => ({ ...task, text: v }));
+    void persistDetail('#fTitle', (task) => ({ ...task, text: v }));
   });
   $('#fNote')!.addEventListener('change', () => {
     const v = $<HTMLTextAreaElement>('#fNote')!.value;
-    void persistDetail((task) => ({ ...task, notes: v || null }));
+    void persistDetail('#fNote', (task) => ({ ...task, notes: v || null }));
   });
   $('#fUrl')!.addEventListener('change', () => {
     const v = $<HTMLInputElement>('#fUrl')!.value;
-    void persistDetail((task) => ({ ...task, url: v || null }));
+    void persistDetail('#fUrl', (task) => ({ ...task, url: v || null }));
   });
   $('#fDate')!.addEventListener('change', () => {
     const v = $<HTMLInputElement>('#fDate')!.value;
-    void persistDetail((task) => ({ ...task, dueDate: v || null, dueTime: v ? task.dueTime : null }));
+    void persistDetail('#fDate', (task) => ({ ...task, dueDate: v || null, dueTime: v ? task.dueTime : null }));
     if (!v) $<HTMLInputElement>('#fTime')!.value = '';
   });
   $('#fTime')!.addEventListener('change', () => {
     const v = $<HTMLInputElement>('#fTime')!.value;
-    void persistDetail((task) => ({ ...task, dueTime: v || null }));
+    void persistDetail('#fTime', (task) => ({ ...task, dueTime: v || null }));
   });
   $('#fRemind')!.addEventListener('change', (e) => {
     // Reminder offsets are staged for A2 / #131 (PRODUCT-SPEC §5b); the
@@ -657,46 +711,45 @@ function bind(): void {
   });
   $('#fList')!.addEventListener('change', () => {
     const v = Number($<HTMLSelectElement>('#fList')!.value);
-    void persistDetail((task) => ({ ...task, listId: v }));
+    void persistDetail('#fList', (task) => ({ ...task, listId: v }));
   });
   $('#fPrio')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-prio]');
     if (!b) return;
-    void persistDetail((task) => ({ ...task, priority: Number(b.dataset.prio) })).then(renderPrio);
+    void persistDetail('#fPrio', (task) => ({ ...task, priority: Number(b.dataset.prio) })).then(ok => { if (ok) renderPrio(); });
   });
   $('#fTags')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dtag]');
     if (!b) return;
     const g = b.dataset.dtag;
-    void persistDetail((task) => ({ ...task, tags: task.tags.filter((x) => x !== g) })).then(renderCardTags);
+    void persistDetail('#fTags', (task) => ({ ...task, tags: task.tags.filter((x) => x !== g) })).then(ok => { if (ok) renderCardTags(); });
   });
   $('#fTagAdd')!.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
     const input = e.target as HTMLInputElement;
     const v = input.value.trim().replace(/^#/, '');
-    if (v) void persistDetail((task) => task.tags.includes(v) ? task : { ...task, tags: [...task.tags, v] }).then(renderCardTags);
-    input.value = '';
+    if (v) void persistDetail('#fTagAdd', (task) => task.tags.includes(v) ? task : { ...task, tags: [...task.tags, v] }).then(ok => { if (ok) { if (input.value.trim().replace(/^#/, '') === v) input.value = ''; renderCardTags(); } });
   });
   $('#fSubs')!.addEventListener('change', (e) => {
     const box = (e.target as HTMLElement).closest<HTMLInputElement>('[data-sub]');
     if (!box) return;
     const i = Number(box.dataset.sub);
-    void persistDetail((task) => ({ ...task, subtasks: task.subtasks.map((s, j) => j === i ? { ...s, done: box.checked } : s) }));
+    const checked = box.checked;
+    void persistDetail('#fSubs', (task) => ({ ...task, subtasks: task.subtasks.map((s, j) => j === i ? { ...s, done: checked } : s) }));
   });
   $('#fSubs')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dsub]');
     if (!b) return;
     const i = Number(b.dataset.dsub);
-    void persistDetail((task) => ({ ...task, subtasks: task.subtasks.filter((_, j) => j !== i) })).then(renderSubs);
+    void persistDetail('#fSubs', (task) => ({ ...task, subtasks: task.subtasks.filter((_, j) => j !== i) })).then(ok => { if (ok) renderSubs(); });
   });
   $('#fSubAdd')!.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
     const input = e.target as HTMLInputElement;
     const v = input.value.trim();
-    if (v) void persistDetail((task) => ({ ...task, subtasks: [...task.subtasks, { text: v, done: false }] })).then(renderSubs);
-    input.value = '';
+    if (v) void persistDetail('#fSubAdd', (task) => ({ ...task, subtasks: [...task.subtasks, { text: v, done: false }] })).then(ok => { if (ok) { if (input.value.trim() === v) input.value = ''; renderSubs(); } });
   });
   $('#fDelete')!.addEventListener('click', () => {
     if (openId == null) return;

@@ -234,13 +234,16 @@ export async function bootE2E(): Promise<void> {
   });
 
   await run('j07-detail-persist-failure', async () => {
-    change(id<HTMLInputElement>('fDate'), 'garbage-date');
-    await until(() => live().length > 0, 'j07 anchored error announced');
+    change(id<HTMLInputElement>('fTitle'), 'x'.repeat(1001));
+    await until(() => id('detail-error-fTitle') != null, 'j07 visible field error');
+    assert(id('fTitle')?.getAttribute('aria-invalid') === 'true', 'j07 missing invalid state');
+    assert((id('fTitle')?.getAttribute('aria-describedby') || '').includes('detail-error-fTitle'), 'j07 error not associated');
     assert(id('dpop')?.hidden === false, 'popover closed on persist failure');
     assert(!store.taskById(t1)?.dueDate, 'invalid date persisted');
     assert(id<HTMLTextAreaElement>('fNote')?.value === 'detail note', 'other field disturbed');
-    change(id<HTMLInputElement>('fDate'), '');
-    await until(() => live().length === 0 || !store.taskById(t1)?.dueDate, 'j07 date cleared');
+    assert(store.taskById(t1)?.text === 'alpha saved', 'j07 rejected title persisted');
+    change(id<HTMLInputElement>('fTitle'), 'alpha saved');
+    await until(() => id('detail-error-fTitle') == null && !id('fTitle')?.hasAttribute('aria-invalid'), 'j07 corrected field cleared error');
     closeDetail();
     await until(() => id('dpop')?.hidden === true, 'j07 detail closed');
   });
