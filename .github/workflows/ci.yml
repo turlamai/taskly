@@ -18,13 +18,9 @@ concurrency:
 
 # Single source of truth for the dependency pins; every install step below
 # references these so a bump is one edit, not a grep-replace across jobs.
-# RIVET stays for the unchanged engine (contract tooling + tests + the signed
-# update feed); GLAZE is the UI/host framework (issue #141). Rivet's own
-# dependency, keel, resolves from the package catalog (keel main) through
-# `raco pkg install --auto` — the 2026-10 collision pin is gone (issue #129).
+# Glaze provides the host, RPC and signed update lifecycle.
 env:
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
-  GLAZE_PIN: 066459657c11927c4a307ca280524749d2b740be
+  GLAZE_PIN: c0a8063125c9c7a861f4b57e307b413d93fe3509
 jobs:
   contract:
     name: Contract preflight (i18n + release metadata + generated surfaces)
@@ -86,9 +82,9 @@ jobs:
           distribution: full
           variant: CS
           version: '9.3'
-      - name: Install Rivet (catalog; pulls keel from the catalog)
+      - name: Install Glaze (shared update lifecycle)
         run: |
-          bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/rivet.git#${{ env.RIVET_PIN }}'
+          bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/glaze.git#${{ env.GLAZE_PIN }}'
       - name: Core contract tests
         run: raco test racket/
       # Golden CLI suite: byte-identical stdout/stderr/exit codes
@@ -147,13 +143,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ runner.os }}" = "Windows" ]; then
-            racket scripts/ci/windows-raco-pkg.rkt install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ env.RIVET_PIN }}'
             racket scripts/ci/windows-raco-pkg.rkt install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ env.GLAZE_PIN }}'
-            racket scripts/ci/windows-raco-pkg.rkt install --auto --no-docs crypto
           else
-            bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/rivet.git#${{ env.RIVET_PIN }}'
             bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/glaze.git#${{ env.GLAZE_PIN }}'
-            bash scripts/install-racket-packages-with-retry.sh crypto
           fi
       - name: Compile adapter + thin host
         run: raco make backend/main.rkt
@@ -259,9 +251,7 @@ jobs:
           version: '9.3'
       - name: Install glaze + engine deps
         run: |
-          bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/rivet.git#${{ env.RIVET_PIN }}'
           bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/glaze.git#${{ env.GLAZE_PIN }}'
-          bash scripts/install-racket-packages-with-retry.sh crypto
       - name: Package (Linux portable)
         run: |
           raco glaze build \

@@ -12,14 +12,14 @@
 ;; everything: ~/.taskly/tasks.db stays byte-identical and the seeded task
 ;; survives.
 
-(require crypto
-         crypto/all
+(require (only-in file/sha1 hex-string->bytes)
+         (only-in glaze/managed-update read-ed25519-private-key bytes->ed25519-public-key)
          racket/file
          racket/list
          racket/port
          racket/tcp
          rackunit
-         (only-in rivet/distribution
+         (only-in glaze/managed-update
                   write-signed-manifest
                   verify-signed-manifest
                   update-manifest
@@ -36,7 +36,7 @@
                   sha256-file/hex)
          ;; Transport injection for a loopback feed: the managed updater
          ;; provides these parameters to tests only.
-         (submod (lib "rivet/distribution/managed-updater.rkt") test-support)
+         (submod (lib "glaze/managed-update/managed-updater.rkt") test-support)
          racket/path
          racket/string
          net/url
@@ -46,7 +46,7 @@
          "../taskly/paths.rkt"
          "../taskly/updater.rkt")
 
-(use-all-factories!)
+
 
 ;; Rivet exports the file-level hash (sha256-file/hex); route in-memory
 ;; artifact bytes through a scratch file so the suite compares digests
@@ -116,9 +116,15 @@
 ;; A throwaway Ed25519 identity: the private half signs the feed, the
 ;; public half plays the role the embedded production key plays live.
 (define (test-signing-key)
-  (define priv (generate-private-key 'eddsa '((curve ed25519))))
-  (values priv
-          (datum->pk-key (pk-key->datum priv 'rkt-public) 'rkt-public)))
+  (define path (make-temporary-file "taskly-test-key-~a.der"))
+  (dynamic-wind
+    void
+    (lambda ()
+      (call-with-output-file path #:exists 'truncate #:mode 'binary
+        (lambda (out) (write-bytes (hex-string->bytes "302e020100300506032b6570042204209d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") out)))
+      (values (read-ed25519-private-key path)
+              (bytes->ed25519-public-key (hex-string->bytes "302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))))
+    (lambda () (delete-file path))))
 
 (define (wrapped-feed manifest priv)
   (define wrapped (open-output-bytes))

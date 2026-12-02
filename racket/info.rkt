@@ -1,13 +1,11 @@
 #lang info
 
 (define collection 'multi)
-;; Native Racket business core. The remaining Rivet dependency is limited
-;; to the managed updater until the shared distribution migration is qualified.
+;; Native Racket business core with shared Glaze update lifecycle.
 (define deps '("base"
-               "crypto-lib"
                "db-lib"
                "net-lib"
-               "rivet"))
+               "glaze"))
 (define build-deps '("rackunit-lib"))
 (define pkg-desc "Taskly shared Racket application core")
 (define version "0.1.0")

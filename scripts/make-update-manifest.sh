@@ -14,10 +14,8 @@
 #   <key-path>  Ed25519 private key PEM (default: $UPDATE_KEY_PATH, then
 #               ~/.taskly/update-signing-key.pem)
 #
-# The signing, artifact hashing, manifest validation, and feed format live
-# in `raco rivet sign-manifest`; this wrapper owns only Taskly's artifact
-# matrix and release identity. The feed is the family format every
-# rivet/distribution client verifies, hosts included.
+# Glaze owns the compatible signed schema-1 feed. This wrapper owns only
+# Taskly's release identity and artifact matrix.
 set -euo pipefail
 
 TAG="${1:?usage: make-update-manifest.sh <tag> <dist-dir> [key-path]}"
@@ -66,12 +64,12 @@ fi
   exit 1
 }
 
-# rivet's signer reads DER (OneAsymmetricKey); convert the PEM once here.
+# The schema-1 signer reads DER (OneAsymmetricKey); convert the PEM once here.
 KEY_DER="$(mktemp /tmp/taskly-key-XXXXXX.der)"
 trap 'rm -f "$KEY_DER"' EXIT
 "$OPENSSL_BIN" pkey -in "$KEY" -outform DER -out "$KEY_DER"
 
-raco rivet sign-manifest \
+racket scripts/sign-update-manifest.rkt \
   --application-id "$APPLICATION_ID" \
   --version "$VERSION" \
   --build "$BUILD" \
