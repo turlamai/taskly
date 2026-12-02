@@ -16,6 +16,7 @@ let chosenPath = '';
 let trigger: HTMLElement | null = null;
 let applying = false;
 let picking = false;
+let retrying = false;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -71,6 +72,7 @@ export function refreshDatabaseUI(): void {
 }
 
 export function openDbDialog(next: Mode, button?: HTMLElement | null): void {
+  if (dialog().open || applying || picking || retrying) return;
   trigger = button || (document.activeElement as HTMLElement | null);
   mode = next;
   confirmMigration = false;
@@ -221,10 +223,17 @@ export function initDatabaseFlow(): void {
     if (fromMenu) closeMenu(true);
     if (action === 'reveal') { void revealDatabase(); return; }
     if (action === 'retry') {
+      if (retrying || applying || picking || dialog().open) return;
+      retrying = true;
+      const controls = Array.from($('databaseRecovery').querySelectorAll<HTMLButtonElement>('button'));
+      controls.forEach(control => { control.disabled = true; });
       void store.openDb(store.settings.databasePath).then(() => {
         announce(t('statusDatabaseConnected'));
         focusQuickAdd();
-      }).catch((err) => setGateMode('recovery', err instanceof Error ? err.message : String(err)));
+      }).catch((err) => setGateMode('recovery', err instanceof Error ? err.message : String(err))).finally(() => {
+        retrying = false;
+        controls.forEach(control => { control.disabled = false; });
+      });
       return;
     }
     if (action === 'create' || action === 'open' || action === 'migrate' || action === 'relocate') {
@@ -232,12 +241,28 @@ export function initDatabaseFlow(): void {
     }
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('dbMenu').hidden) {
+    if ($('dbMenu').hidden) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      const items = Array.from($('dbMenu').querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      if (!items.length || !$('dbMenuWrap').contains(document.activeElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+        current < 0 ? (event.key === 'ArrowUp' ? items.length - 1 : 0) :
+        (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
+      return;
+    }
+    if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       closeMenu(true);
     }
   }, true);
+  $('dbMenuWrap').addEventListener('focusout', event => {
+    if (event.relatedTarget instanceof Node && !$('dbMenuWrap').contains(event.relatedTarget)) closeMenu();
+  });
   $('databaseChoose').addEventListener('click', () => { void choose(); });
   $('databaseCancel').addEventListener('click', () => { if (!applying && !picking) dialog().close(); });
   dialog().addEventListener('cancel', event => { if (applying || picking) event.preventDefault(); });
@@ -251,7 +276,9 @@ export function initDatabaseFlow(): void {
   dialog().addEventListener('close', () => {
     clearError();
     $('databaseFields').hidden = false;
-    if (trigger && trigger.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')) trigger.focus();
+    const previous = trigger;
+    trigger = null;
+    if (previous && previous.isConnected && previous.getClientRects().length && !previous.closest('[inert]')) previous.focus();
   });
   store.onChange(refreshDatabaseUI);
   refreshDatabaseUI();

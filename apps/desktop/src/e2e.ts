@@ -298,6 +298,9 @@ export async function bootE2E(): Promise<void> {
     assert(!$('.app')?.hidden, 'main shell hidden without database');
     assert($('.sidebar')?.getBoundingClientRect().width !== 0, 'sidebar missing without database');
     assert($('.phead')?.getBoundingClientRect().height === 0, 'task header visible without database');
+    assert(id('dbMenuWrap')?.hidden === true, 'database menu exposed without database');
+    assert($('.sidebar-settings')?.getClientRects().length !== 0, 'settings unavailable without database');
+    assert($('.sidebar .tiles')?.inert === true, 'database navigation not inert');
     openDbDialog('create');
     await wait(60);
     await stagePick(home + '/dbA');
@@ -324,9 +327,19 @@ export async function bootE2E(): Promise<void> {
     await until(() => !!store.taskById(t1), 'j13 back on A');
     click(id('dbMenuBtn'));
     assert(id('dbMenu')?.hidden === false, 'database menu did not open');
-    key(id('dbMenuBtn'), 'Escape');
+    const menuItems = Array.from(id('dbMenu').querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    assert(menuItems.length > 1, 'database menu missing actions');
+    assert(document.activeElement === menuItems[0], 'menu did not focus first action');
+    key(menuItems[0], 'End');
+    assert(document.activeElement === menuItems[menuItems.length - 1], 'End did not focus last action');
+    key(menuItems[menuItems.length - 1], 'ArrowDown');
+    assert(document.activeElement === menuItems[0], 'ArrowDown did not wrap');
+    key(menuItems[0], 'Escape');
     assert(id('dbMenu')?.hidden === true, 'Escape did not close database menu');
     assert(document.activeElement === id('dbMenuBtn'), 'database menu focus not restored');
+    click(id('dbMenuBtn'));
+    id('quickAdd').focus();
+    assert(id('dbMenu')?.hidden === true, 'menu survived focus leaving');
   });
 
   await run('j14-recovery-missing-retry-relocate', async () => {
