@@ -240,6 +240,7 @@ function render(): void {
     hideUndo();
     window.clearTimeout(searchTimer);
     $<HTMLInputElement>('#q')!.value = store.state.q;
+    $<HTMLInputElement>('#quickAdd')!.value = '';
   } else if (renderedDraft === draft) {
     syncDraft();
   }
@@ -446,7 +447,7 @@ function hideUndo(): void {
 }
 
 /* ---- quick add ---- */
-async function addTask(raw: string): Promise<void> {
+async function addTask(raw: string): Promise<boolean> {
   // Do not override navigation that happened during the async RPC round trip.
   const epoch = store.currentDatabaseEpoch();
   const submittedView = store.state.view;
@@ -455,7 +456,7 @@ async function addTask(raw: string): Promise<void> {
   const submittedQuery = store.state.q;
   try {
     const created = await store.quickAdd(raw);
-    if (!created || epoch !== store.currentDatabaseEpoch()) return;
+    if (!created || epoch !== store.currentDatabaseEpoch()) return false;
     if (!store.inView(created) &&
         store.state.view === submittedView &&
         store.state.listId === submittedListId &&
@@ -466,8 +467,10 @@ async function addTask(raw: string): Promise<void> {
       store.emit();
     }
     announce(t('statusTaskAdded'));
+    return true;
   } catch (e) {
     announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e)));
+    return false;
   }
 }
 
@@ -607,8 +610,20 @@ function bind(): void {
   });
 
   const qa = $<HTMLInputElement>('#quickAdd')!;
-  qa.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void addTask(qa.value); qa.value = ''; }
+  let adding = false;
+  qa.addEventListener('keydown', async (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (adding || !qa.value.trim()) return;
+      const raw = qa.value;
+      const epoch = store.currentDatabaseEpoch();
+      adding = true;
+      try {
+        if (!(await leaveEditor()) || epoch !== store.currentDatabaseEpoch()) return;
+        if (await addTask(raw) && epoch === store.currentDatabaseEpoch() && qa.value === raw) qa.value = '';
+      } finally { adding = false; }
+    }
     if (e.key === 'Escape') { qa.value = ''; qa.blur(); }
   });
 
@@ -723,7 +738,7 @@ function bind(): void {
     const el = e.target as HTMLElement;
     // Click handlers for navigation must own their save, otherwise a
     // pointerdown starts a duplicate save before the click can await it.
-    if (editing != null && !el.closest('.row.editing') && !el.closest('#rows, .sidebar, #filterBar, #q')) {
+    if (editing != null && !el.closest('.row.editing') && !el.closest('#rows, .sidebar, #filterBar, #q, #quickAdd, [data-db-action]')) {
       void commitEdit(true);
     }
     if (openId != null && !el.closest('#dpop') && !el.closest('[data-act="info"]')) {
@@ -755,7 +770,7 @@ async function main(): Promise<void> {
   setLang(resolveLang('system'));
   initTheme();
   fillIcons();
-  initDatabaseFlow();
+  initDatabaseFlow(leaveEditor);
   initListEditor();
   initSettings();
   bind();

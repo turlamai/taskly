@@ -202,8 +202,8 @@ export async function revealDatabase(): Promise<void> {
   if (!ok) announce(t('revealUnavailable', path));
 }
 
-export function initDatabaseFlow(): void {
-  document.addEventListener('click', (e) => {
+export function initDatabaseFlow(beforeSwitch: () => Promise<boolean>): void {
+  document.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('#dbMenuBtn')) {
       if (!store.dbOpen) return;
@@ -237,6 +237,7 @@ export function initDatabaseFlow(): void {
       return;
     }
     if (action === 'create' || action === 'open' || action === 'migrate' || action === 'relocate') {
+      if (!(await beforeSwitch())) return;
       openDbDialog(action, fromMenu ? $('dbMenuBtn') : button);
     }
   });

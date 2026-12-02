@@ -195,6 +195,13 @@ export async function bootE2E(): Promise<void> {
     await wait(250);
     assert(store.state.view === beforeView, 'j04 failed draft allowed navigation');
     assert(id<HTMLInputElement>('etitle')?.value.length === 1001, 'j04 navigation discarded draft');
+    click(id('dbMenuBtn'));
+    const switchAction = $('#dbMenu [data-db-action="open"]');
+    assert(!!switchAction, 'j04 missing database open action');
+    click(switchAction);
+    await wait(250);
+    assert(!id<HTMLDialogElement>('databaseDialog')?.open, 'j04 failed draft allowed database switch');
+    assert(id<HTMLInputElement>('etitle')?.value.length === 1001, 'j04 database action discarded draft');
     setInput(id<HTMLInputElement>('etitle'), 'alpha saved');
     key(id('etitle'), 'Escape');
     await until(() => !$('.row.editing'), 'j04 escape closed editor');
