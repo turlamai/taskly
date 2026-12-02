@@ -327,19 +327,19 @@ export async function bootE2E(): Promise<void> {
     await until(() => !!store.taskById(t1), 'j13 back on A');
     click(id('dbMenuBtn'));
     assert(id('dbMenu')?.hidden === false, 'database menu did not open');
-    const menuItems = Array.from(id('dbMenu').querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const menuItems = Array.from(id('dbMenu')!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
     assert(menuItems.length > 1, 'database menu missing actions');
     assert(document.activeElement === menuItems[0], 'menu did not focus first action');
-    key(menuItems[0], 'End');
+    key(menuItems[0]!, 'End');
     assert(document.activeElement === menuItems[menuItems.length - 1], 'End did not focus last action');
-    key(menuItems[menuItems.length - 1], 'ArrowDown');
+    key(menuItems[menuItems.length - 1]!, 'ArrowDown');
     assert(document.activeElement === menuItems[0], 'ArrowDown did not wrap');
     key(menuItems[0], 'Escape');
     assert(id('dbMenu')?.hidden === true, 'Escape did not close database menu');
     assert(document.activeElement === id('dbMenuBtn'), 'database menu focus not restored');
     click(id('dbMenuBtn'));
-    id('quickAdd').focus();
-    assert(id('dbMenu')?.hidden === true, 'menu survived focus leaving');
+    id('quickAdd')!.focus();
+    await until(() => id('dbMenu')?.hidden === true, 'menu closed after focus leaving');
   });
 
   await run('j14-recovery-missing-retry-relocate', async () => {

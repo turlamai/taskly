@@ -251,7 +251,7 @@ export function initDatabaseFlow(): void {
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
         current < 0 ? (event.key === 'ArrowUp' ? items.length - 1 : 0) :
         (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-      items[next].focus();
+      items[next]?.focus();
       return;
     }
     if (event.key === 'Escape') {
@@ -260,8 +260,8 @@ export function initDatabaseFlow(): void {
       closeMenu(true);
     }
   }, true);
-  $('dbMenuWrap').addEventListener('focusout', event => {
-    if (event.relatedTarget instanceof Node && !$('dbMenuWrap').contains(event.relatedTarget)) closeMenu();
+  document.addEventListener('focusin', event => {
+    if (event.target instanceof Node && !$('dbMenuWrap').contains(event.target)) closeMenu();
   });
   $('databaseChoose').addEventListener('click', () => { void choose(); });
   $('databaseCancel').addEventListener('click', () => { if (!applying && !picking) dialog().close(); });
