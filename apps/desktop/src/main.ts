@@ -225,11 +225,11 @@ async function commitEdit(save: boolean): Promise<void> {
     syncDraft();
     const text = d.text.trim();
     try {
-      await store.saveTask({ ...task, text: text || task.text, dueDate: d.dueDate || null, dueTime: d.dueTime || null, priority: d.priority, notes: d.notes.trim() || null });
+      await store.patchTask(id, current => ({ ...current, text: text || current.text, dueDate: d.dueDate || null, dueTime: d.dueTime || null, priority: d.priority, notes: d.notes.trim() || null }));
     } catch (e) {
       // PRODUCT-SPEC §6 (quick edit → save failure): the draft stays
       // available for correction/retry; the stored record is untouched.
-      if (editing === id) {
+      if (editing === id && draft === d) {
         draft = d;
         render();
       }
@@ -237,7 +237,7 @@ async function commitEdit(save: boolean): Promise<void> {
       return;
     }
   }
-  if (editing === id) {
+  if (editing === id && draft === d) {
     editing = null;
     draft = null;
   }
@@ -334,14 +334,15 @@ function renderSubs(): void {
 async function persistDetail(mut: (task: Task) => Task): Promise<void> {
   const task = currentDetail();
   if (!task) return;
+  const epoch = store.currentDatabaseEpoch();
   try {
-    await store.saveTask(mut(task));
+    await store.patchTask(task.id, mut);
   } catch (e) {
     announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e)));
     return;
   }
   const after = store.taskById(task.id);
-  if (after && !store.inView(after)) {
+  if (openId === task.id && epoch === store.currentDatabaseEpoch() && after && !store.inView(after)) {
     closeDetail(false);
     announce(t('taskMovedOutOfView'));
   }

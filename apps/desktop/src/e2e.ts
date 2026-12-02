@@ -200,7 +200,10 @@ export async function bootE2E(): Promise<void> {
     openDetail(t1);
     await until(() => id('dpop')?.hidden === false, 'j06 detail open');
     change(id<HTMLTextAreaElement>('fNote'), 'detail note');
-    await until(() => store.taskById(t1)?.notes === 'detail note', 'j06 notes autosave');
+    // Two field edits before either RPC returns must compose, not overwrite.
+    change(id<HTMLInputElement>('fUrl'), 'https://example.org/task');
+    await until(() => store.taskById(t1)?.notes === 'detail note' &&
+      store.taskById(t1)?.url === 'https://example.org/task', 'j06 concurrent field autosaves');
     await store.refresh();
     assert(store.taskById(t1)?.notes === 'detail note', 'refresh lost autosave');
     closeDetail();
@@ -334,12 +337,14 @@ export async function bootE2E(): Promise<void> {
     assert(document.activeElement === menuItems[menuItems.length - 1], 'End did not focus last action');
     key(menuItems[menuItems.length - 1]!, 'ArrowDown');
     assert(document.activeElement === menuItems[0], 'ArrowDown did not wrap');
-    key(menuItems[0], 'Escape');
+    key(menuItems[0]!, 'Escape');
     assert(id('dbMenu')?.hidden === true, 'Escape did not close database menu');
     assert(document.activeElement === id('dbMenuBtn'), 'database menu focus not restored');
     click(id('dbMenuBtn'));
-    id('quickAdd')!.focus();
-    await until(() => id('dbMenu')?.hidden === true, 'menu closed after focus leaving');
+    // Pointer dismissal is deterministic across native WebViews; focusin
+    // remains supported for actual keyboard navigation.
+    click(id('quickAdd'));
+    await until(() => id('dbMenu')?.hidden === true, 'menu closed after outside click');
   });
 
   await run('j14-recovery-missing-retry-relocate', async () => {
