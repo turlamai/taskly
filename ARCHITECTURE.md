@@ -9,8 +9,9 @@
 ## Decision
 
 Taskly converged from three duplicated application implementations toward
-one Racket application core connected to a single first-party host through
-Rivet (typed RPC contract) and glaze (window/tray/hotkey/autostart runtime).
+one Racket application core connected to a single Glaze host through
+Glaze's typed routes and event bus. A persistent business worker owns SQLite
+connections and updater lifetimes; no secondary RPC transport is used.
 
 The product rule is:
 
@@ -134,7 +135,6 @@ taskly/
 ├── site/              # GitHub Pages product site
 ├── product.rktd         # release identity metadata
 ├── glaze-schema.json  # canonical Glaze API contract
-├── glaze-schema.json  # generated typed-route baseline
 ├── taskly-acceptance.rktd  # executable acceptance contract
 └── verify.rkt         # real-window smoke + §6 journey verdicts
 ```
@@ -152,19 +152,18 @@ The host rewrite does not define a new product format.
 - visual behavior remains measured against `design/prototype/` (single web
   host; the old cross-host token parity gate retired with the native hosts)
 
-## Rivet / glaze dependency rule
+## Framework dependency rule
 
 Taskly is allowed to reveal missing framework capabilities. It is not
 allowed to work around reusable host/runtime problems inside Taskly.
 
-Capabilities Taskly has already driven upstream:
-
-1. named Record/DTO schema types layered compatibly on RVT1 (rivet)
-2. strict protocol-channel behavior (backend declarations may not pollute stdout)
-3. release machinery this product consumes directly: signed update
-   manifests (rivet format, `raco rivet sign-manifest`), platform packaging
-4. glaze typed-route schema baselines, event bus push, tray/hotkey/autostart
-   surfaces used by the thin host
+Glaze owns the typed API, native window lifecycle and desktop integration.
+Waybill is the intended shared artifact transfer and verification layer;
+Glaze owns the managed update lifecycle and platform installation policy.
+The deployed signed update feed remains compatible with the old client.
+Until the upstream managed updater is qualified, Taskly still uses Rivet's
+update library and signing CLI for that limited purpose. This is a migration
+constraint, not part of the target architecture.
 
 Upstream gaps this rewrite drove, since closed: glaze#140 (Windows capture
 vertical flip), glaze#141 (tray on-event dead parameter / left click /
@@ -174,13 +173,9 @@ TaskbarCreated), and — found on the packaged Windows build — glaze#173 /
 framework/product gaps include richer typed remote errors/diagnostics and
 production crash/lifecycle instrumentation.
 
-RVT1 remains protocol version 1. Records are schema/codegen constructs
-encoded as field-ordered RVT1 lists, so typed DTO support did not require a
-transport version break. (An early .NET client path — C# codegen,
-`rivet_native.dll`, `raco rivet build-dotnet` — existed during the migration
-and was dropped when the Windows host settled on C++/WinRT; see the rivet
-PR #50/#51 discussion. The generated Swift/C++ clients retired with the
-native hosts; `packages/core/src/rpc.ts` is the single generated client.)
+The former transport and native clients are historical implementations, not
+supported product paths. `packages/core/src/rpc.ts` is generated from the
+Glaze schema baseline and is the single typed client.
 
 ## Migration safety
 

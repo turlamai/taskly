@@ -1,9 +1,8 @@
 #lang info
 
 (define collection 'multi)
-;; Direct requires only: backend.rkt rides on rivet/backend, updater.rkt on
-;; rivet/distribution + crypto + net/base64 + net/url, db.rkt on db-lib.
-;; Naming follows rivet's own info.rkt (runtime "-lib" packages).
+;; Native Racket business core. The remaining Rivet dependency is limited
+;; to the managed updater until the shared distribution migration is qualified.
 (define deps '("base"
                "crypto-lib"
                "db-lib"
