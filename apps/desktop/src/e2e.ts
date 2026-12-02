@@ -142,7 +142,7 @@ export async function bootE2E(): Promise<void> {
     await until(() => !!$('.row.editing'), 'j02 editor open');
     setInput(id<HTMLInputElement>('etitle'), 'alpha renamed');
     key(id('etitle'), 'Enter');
-    await until(() => store.taskById(t1)?.text === 'alpha renamed', 'j02 Return commit');
+    await until(() => store.taskById(t1)?.text === 'alpha renamed' && !$('.row.editing'), 'j02 Return commit and editor closed');
     await store.refresh();
     assert(store.taskById(t1)?.text === 'alpha renamed', 'refresh lost the commit');
     // click-away commits the draft too (document pointerdown seam)
@@ -237,6 +237,8 @@ export async function bootE2E(): Promise<void> {
     change(id<HTMLInputElement>('fTitle'), 'x'.repeat(1001));
     await until(() => id('detail-error-fTitle') != null, 'j07 visible field error');
     assert(id('fTitle')?.getAttribute('aria-invalid') === 'true', 'j07 missing invalid state');
+    closeDetail();
+    assert(id('dpop')?.hidden === false, 'j07 rejected field lost on close');
     assert((id('fTitle')?.getAttribute('aria-describedby') || '').includes('detail-error-fTitle'), 'j07 error not associated');
     assert(id('dpop')?.hidden === false, 'popover closed on persist failure');
     assert(!store.taskById(t1)?.dueDate, 'invalid date persisted');

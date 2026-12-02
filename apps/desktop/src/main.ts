@@ -24,10 +24,11 @@ let draft: Draft | null = null;
 let openId: number | null = null;
 let detailSession = 0;
 let detailSaveSequence = 0;
+const detailPending = new Set<number>();
 const detailFieldVersions = new Map<string, number>();
 let renderedEpoch = store.currentDatabaseEpoch();
 let renderedDraft: Draft | null = null;
-const savingDrafts = new WeakSet<Draft>();
+const savingDrafts = new WeakMap<Draft, Promise<boolean>>();
 let delArmed = false;
 let undoTask: Task | null = null;
 let undoTimer = 0;
@@ -239,7 +240,7 @@ function render(): void {
     draft = null;
     composing = false;
     deferredRows = false;
-    closeDetail(false);
+    closeDetail(false, true);
     hideUndo();
     window.clearTimeout(searchTimer);
     $<HTMLInputElement>('#q')!.value = store.state.q;
@@ -264,49 +265,47 @@ function syncDraft(): void {
 }
 
 async function commitEdit(save: boolean): Promise<boolean> {
-  if (editing == null) return false;
-  const task = store.taskById(editing);
+  if (editing == null) return true;
   const id = editing;
   const d = draft;
-  if (save && (composing || (d && savingDrafts.has(d)))) return false;
-  if (save && task && d) {
-    syncDraft();
-    const submitted = { ...d };
-    const text = submitted.text.trim();
-    savingDrafts.add(d);
+  if (!save) {
+    editing = null;
+    draft = null;
+    render();
+    return true;
+  }
+  if (composing || !d || !store.taskById(id)) return false;
+  const pending = savingDrafts.get(d);
+  if (pending) return pending;
+  syncDraft();
+  const submitted = { ...d };
+  const text = submitted.text.trim();
+  const operation = (async (): Promise<boolean> => {
     try {
       await store.patchTask(id, current => ({ ...current, text: text || current.text, dueDate: submitted.dueDate || null, dueTime: submitted.dueTime || null, priority: submitted.priority, notes: submitted.notes.trim() || null }));
     } catch (e) {
-      // PRODUCT-SPEC §6 (quick edit → save failure): the draft stays
-      // available for correction/retry; the stored record is untouched.
-      if (editing === id && draft === d) {
-        draft = d;
-        render();
-      }
-      savingDrafts.delete(d);
+      if (editing === id && draft === d) render();
       announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e)));
       return false;
-    } finally {
-      savingDrafts.delete(d);
     }
-    if (draft === d) {
-      syncDraft();
-      if (d.text !== submitted.text || d.notes !== submitted.notes || d.dueDate !== submitted.dueDate || d.dueTime !== submitted.dueTime || d.priority !== submitted.priority) return false;
-    }
-  }
-  if (editing === id && draft === d) {
+    if (editing !== id || draft !== d) return editing == null;
+    syncDraft();
+    if (d.text !== submitted.text || d.notes !== submitted.notes || d.dueDate !== submitted.dueDate || d.dueTime !== submitted.dueTime || d.priority !== submitted.priority) return false;
     editing = null;
     draft = null;
-  }
-  render();
-  return editing == null;
+    render();
+    return true;
+  })();
+  savingDrafts.set(d, operation);
+  try { return await operation; }
+  finally { savingDrafts.delete(d); }
 }
 
 async function openEdit(id: number): Promise<void> {
   const epoch = store.currentDatabaseEpoch();
   if (editing != null && editing !== id && !(await commitEdit(true))) return;
   if (epoch !== store.currentDatabaseEpoch()) return;
-  if (openId === id) closeDetail(false);
+  if (openId != null && !closeDetail(false)) return;
   const task = store.taskById(id);
   if (!task) return;
   editing = id;
@@ -403,6 +402,7 @@ function clearDetailError(field: string): void {
 
 function clearDetailErrors(): void {
   detailFieldVersions.clear();
+  detailPending.clear();
   $$('#dpop .detail-field-error').forEach(error => {
     const field = error.id.replace('detail-error-', '');
     clearDetailError('#' + field);
@@ -432,6 +432,7 @@ async function persistDetail(field: string, mut: (task: Task) => Task): Promise<
   const session = detailSession;
   const version = ++detailSaveSequence;
   detailFieldVersions.set(field, version);
+  detailPending.add(version);
   const current = () => openId === task.id && epoch === store.currentDatabaseEpoch() && detailSession === session;
   try {
     await store.patchTask(task.id, mut);
@@ -442,12 +443,13 @@ async function persistDetail(field: string, mut: (task: Task) => Task): Promise<
       announce(message);
     }
     return false;
+  } finally {
+    detailPending.delete(version);
   }
   if (!current()) return false;
   if (detailFieldVersions.get(field) === version) clearDetailError(field);
   const after = store.taskById(task.id);
-  if (after && !store.inView(after)) {
-    closeDetail(false);
+  if (after && !store.inView(after) && closeDetail(false)) {
     announce(t('taskMovedOutOfView'));
     return false;
   }
@@ -461,6 +463,7 @@ async function openDetail(id: number): Promise<void> {
   const task = store.taskById(id);
   if (!task) return;
   if (openId === id) { closeDetail(true); return; }
+  if (!detailCanLeave()) return;
   detailSession++;
   clearDetailErrors();
   openId = id;
@@ -472,7 +475,12 @@ async function openDetail(id: number): Promise<void> {
   if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
 }
 
-function closeDetail(refocus: boolean): void {
+function detailCanLeave(): boolean {
+  return openId == null || (detailPending.size === 0 && !$('#dpop .detail-field-error'));
+}
+
+function closeDetail(refocus: boolean, force = false): boolean {
+  if (!force && !detailCanLeave()) return false;
   const id = openId;
   detailSession++;
   clearDetailErrors();
@@ -485,6 +493,7 @@ function closeDetail(refocus: boolean): void {
     if (btn) btn.focus();
     else $('.tile[aria-current="true"], .lrow[aria-current="true"], .trow[aria-pressed="true"]')?.focus();
   }
+  return true;
 }
 
 /* ---- undo banner ---- */
@@ -531,6 +540,7 @@ async function addTask(raw: string): Promise<boolean> {
 // A view change must not hide an invalid or still-saving draft. Capture
 // the database epoch before yielding, and let a failed save keep its editor.
 async function leaveEditor(): Promise<boolean> {
+  if (!detailCanLeave()) return false;
   const epoch = store.currentDatabaseEpoch();
   if (editing != null && !(await commitEdit(true))) return false;
   return epoch === store.currentDatabaseEpoch();
@@ -764,7 +774,7 @@ function bind(): void {
       return;
     }
     const id = openId;
-    closeDetail(false);
+    if (!closeDetail(false)) return;
     void store.removeTask(id).then((gone) => {
       if (gone) showUndo(gone);
       announce(t('statusTaskDeleted'));
