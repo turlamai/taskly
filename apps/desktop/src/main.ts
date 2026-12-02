@@ -391,13 +391,14 @@ function hideUndo(): void {
 /* ---- quick add ---- */
 async function addTask(raw: string): Promise<void> {
   // Do not override navigation that happened during the async RPC round trip.
+  const epoch = store.currentDatabaseEpoch();
   const submittedView = store.state.view;
   const submittedListId = store.state.listId;
   const submittedTag = store.state.tag;
   const submittedQuery = store.state.q;
   try {
     const created = await store.quickAdd(raw);
-    if (!created) return;
+    if (!created || epoch !== store.currentDatabaseEpoch()) return;
     if (!store.inView(created) &&
         store.state.view === submittedView &&
         store.state.listId === submittedListId &&
@@ -463,9 +464,11 @@ function bind(): void {
     if (editing != null && editing !== id) void commitEdit(true);
 
     if (act === 'toggle') {
+      const epoch = store.currentDatabaseEpoch();
       const task = store.taskById(id);
       if (!task) return;
       void store.toggleTask(id, !task.completed).then(() => {
+        if (epoch !== store.currentDatabaseEpoch()) return;
         if (!task.completed) store.state.doneOpen = true;
         render();
         const after = $('.row[data-id="' + id + '"] .check');
@@ -474,7 +477,7 @@ function bind(): void {
         else if (fold) fold.focus();
         else $('.tile[aria-current="true"], .lrow[aria-current="true"], .trow[aria-pressed="true"]')?.focus();
         announce(t('statusUpdateTaskState'));
-      });
+      }).catch(e => announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e))));
     } else if (act === 'edit') {
       if (editing === id) { void commitEdit(true).then(() => focusTitle(id)); }
       else openEdit(id);

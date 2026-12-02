@@ -49,7 +49,7 @@ export let searchResults: Task[] | null = null;
    The row hides immediately; the engine delete commits after ~6 s unless
    undo cancels it, so undo returns the ORIGINAL id and metadata. A database
    switch/disconnect abandons the batch without applying it to another db. */
-const pendingDeletes = new Map<number, { task: Task; timer: number }>();
+const pendingDeletes = new Map<number, { task: Task; timer: number; epoch: number }>();
 const DELETE_WINDOW_MS = 6000;
 
 function clearPendingDeletes(): void {
@@ -60,14 +60,17 @@ function clearPendingDeletes(): void {
 async function commitDelete(id: number): Promise<void> {
   const entry = pendingDeletes.get(id);
   if (!entry) return;
-  pendingDeletes.delete(id);
-  try {
-    await rpc.deleteTask(id);
-    generation++;
-  } catch {
-    /* engine refused: the row returns on the refetch below */
-  }
-  await refresh();
+  await serialize(async () => {
+    if (entry.epoch !== databaseEpoch || pendingDeletes.get(id) !== entry || !dbOpen) return;
+    pendingDeletes.delete(id);
+    try {
+      await rpc.deleteTask(id);
+      generation++;
+    } catch {
+      /* engine refused: the row returns on the refetch below */
+    }
+    await refresh();
+  });
 }
 
 /* ---- preview/restore staleness (PRODUCT-SPEC §6 restore refused) ----
@@ -88,6 +91,13 @@ function serialize<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 export function currentDatabaseEpoch(): number { return databaseEpoch; }
+function inDatabase<T>(operation: () => Promise<T>): Promise<T> {
+  const epoch = databaseEpoch;
+  return serialize(async () => {
+    if (epoch !== databaseEpoch || !dbOpen) throw new Error('database session changed');
+    return operation();
+  });
+}
 function invalidateDatabaseReads(): void {
   databaseEpoch++;
   refreshSequence++;
@@ -186,9 +196,11 @@ export async function boot(): Promise<BootResult> {
 /* ---- mutations: RPC → refetch → render; errors surface to the caller ---- */
 
 export async function toggleTask(id: number, completed: boolean): Promise<void> {
-  await rpc.setCompleted(id, completed);
-  generation++;
-  await refresh();
+  return inDatabase(async () => {
+    await rpc.setCompleted(id, completed);
+    generation++;
+    await refresh();
+  });
 }
 
 export async function saveTask(task: Task): Promise<void> {
@@ -210,9 +222,11 @@ export function patchTask(id: number, patch: (current: Task) => Task): Promise<v
 }
 
 export async function saveTaskText(id: number, text: string): Promise<void> {
-  await rpc.updateTaskText(id, text);
-  generation++;
-  await refresh();
+  return inDatabase(async () => {
+    await rpc.updateTaskText(id, text);
+    generation++;
+    await refresh();
+  });
 }
 
 /** Stage the delete: hide now, commit to the engine after the undo window. */
@@ -220,7 +234,7 @@ export async function removeTask(id: number): Promise<Task | undefined> {
   const gone = taskById(id);
   if (!gone) return undefined;
   const timer = window.setTimeout(() => void commitDelete(id), DELETE_WINDOW_MS);
-  pendingDeletes.set(id, { task: gone, timer });
+  pendingDeletes.set(id, { task: gone, timer, epoch: databaseEpoch });
   emit();
   return gone;
 }
@@ -234,11 +248,9 @@ export async function undoRemove(t: Task): Promise<void> {
     emit();
     return;
   }
-  // Window already expired (banner hidden): re-create with all fields.
-  const created = await rpc.addTask(t.text, t.listId, t.dueDate, t.dueTime, t.notes);
-  await rpc.updateTask({ ...created, completed: t.completed, priority: t.priority, tags: t.tags, subtasks: t.subtasks, url: t.url });
-  generation++;
-  await refresh();
+  // An expired or abandoned undo must never recreate a record in a new DB.
+  // The banner is intentionally limited to the staged-delete window.
+  return;
 }
 
 export async function quickAdd(raw: string): Promise<Task | null> {
@@ -247,39 +259,47 @@ export async function quickAdd(raw: string): Promise<Task | null> {
   const listId = state.view === 'list' ? state.listId : settings.defaultListId || null;
   const tag = state.tag;
   const epoch = databaseEpoch;
-  const parsed = await rpc.parseQuickAdd(raw);
-  if (epoch !== databaseEpoch || !dbOpen) return null;
-  const fromRaw = extractTags(raw);
-  const clean = extractTags(parsed.text);
-  const title = clean.title || fromRaw.title;
-  if (!title) return null;
-  const tags = fromRaw.tags;
-  if (tag && !tags.includes(tag)) tags.push(tag);
-  let created = await rpc.addTask(title, listId, parsed.dueDate, parsed.dueTime, null);
-  if (tags.length) created = await rpc.updateTask({ ...created, tags });
-  generation++;
-  await refresh();
-  return created;
+  return serialize(async () => {
+    if (epoch !== databaseEpoch || !dbOpen) return null;
+    const parsed = await rpc.parseQuickAdd(raw);
+    const fromRaw = extractTags(raw);
+    const clean = extractTags(parsed.text);
+    const title = clean.title || fromRaw.title;
+    if (!title) return null;
+    const tags = fromRaw.tags;
+    if (tag && !tags.includes(tag)) tags.push(tag);
+    let created = await rpc.addTask(title, listId, parsed.dueDate, parsed.dueTime, null);
+    if (tags.length) created = await rpc.updateTask({ ...created, tags });
+    generation++;
+    await refresh();
+    return created;
+  });
 }
 
 export async function createList(name: string, icon: string, color: number): Promise<TodoList> {
-  const l = await rpc.createList(name, icon, color);
-  generation++;
-  await refresh();
-  return l;
+  return inDatabase(async () => {
+    const l = await rpc.createList(name, icon, color);
+    generation++;
+    await refresh();
+    return l;
+  });
 }
 
 export async function saveList(item: TodoList): Promise<void> {
-  await rpc.updateList(item);
-  generation++;
-  await refresh();
+  return inDatabase(async () => {
+    await rpc.updateList(item);
+    generation++;
+    await refresh();
+  });
 }
 
 export async function removeList(id: number): Promise<void> {
-  await rpc.deleteList(id);
-  generation++;
-  if (state.view === 'list' && state.listId === id) { state.view = 'all'; state.listId = null; }
-  await refresh();
+  return inDatabase(async () => {
+    await rpc.deleteList(id);
+    generation++;
+    if (state.view === 'list' && state.listId === id) { state.view = 'all'; state.listId = null; }
+    await refresh();
+  });
 }
 
 export async function setSetting(key: string, value: string): Promise<void> {
@@ -360,10 +380,13 @@ export async function exportBackup(path: string): Promise<number> {
   return rpc.exportBackup(path);
 }
 export async function previewBackup(path: string): Promise<rpc.BackupPreview> {
-  const preview = await rpc.previewBackup(path);
-  previewGeneration = generation;
-  previewPath = path;
-  return preview;
+  return inDatabase(async () => {
+    const before = generation;
+    const preview = await rpc.previewBackup(path);
+    previewGeneration = generation === before ? before : null;
+    previewPath = path;
+    return preview;
+  });
 }
 export async function restoreBackup(path: string): Promise<void> {
   return serialize(async () => {
@@ -389,7 +412,7 @@ export function watchEngine(): void {
   onEngineChanged(() => {
     changedEvents++;
     generation++;
-    if (dbOpen) void refresh();
+    if (dbOpen) void refresh().catch(() => { /* connection may be closing */ });
   });
 }
 

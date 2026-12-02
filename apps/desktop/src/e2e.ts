@@ -286,7 +286,13 @@ export async function bootE2E(): Promise<void> {
   await run('j12-database-switch', async () => {
     openDetail(t1);
     await until(() => id('dpop')?.hidden === false, 'j12 detail open');
-    await store.createDb(home + '/dbB', 'e2eB');
+    // Queue a database switch followed immediately by a write captured
+    // in A. Even if B reuses the task ID, the stale write must be rejected.
+    const switching = store.createDb(home + '/dbB', 'e2eB');
+    const stale = store.saveTaskText(t1, 'MUST-NOT-CROSS-DATABASE').then(() => false, () => true);
+    await switching;
+    assert(await stale, 'j12 stale write was not rejected');
+    assert(!store.snapshot.tasks.some(task => task.text === 'MUST-NOT-CROSS-DATABASE'), 'j12 cross-database write');
     await until(() => store.dbOpen, 'j12 switch opened B');
     assert(store.state.q === '' && store.state.listId === null, 'view state not cleared');
     assert(id('dpop')?.hidden === true, 'detail popover survived switch');
