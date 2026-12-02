@@ -471,24 +471,33 @@ async function addTask(raw: string): Promise<void> {
   }
 }
 
+// A view change must not hide an invalid or still-saving draft. Capture
+// the database epoch before yielding, and let a failed save keep its editor.
+async function leaveEditor(): Promise<boolean> {
+  const epoch = store.currentDatabaseEpoch();
+  if (editing != null && !(await commitEdit(true))) return false;
+  return epoch === store.currentDatabaseEpoch();
+}
+
 /* ---- events ---- */
 function bind(): void {
-  $('#filterBar')!.addEventListener('click', (e) => {
+  $('#filterBar')!.addEventListener('click', async (e) => {
     if (!(e.target as HTMLElement).closest('[data-act="clear-filter"]')) return;
+    if (!(await leaveEditor())) return;
     store.state.tag = null; store.state.q = '';
     $<HTMLInputElement>('#q')!.value = '';
     void store.setSearch('');
   });
 
-  $('.sidebar')!.addEventListener('click', (e) => {
+  $('.sidebar')!.addEventListener('click', async (e) => {
     const el = e.target as HTMLElement;
-    if (el.closest('.sidebar-settings')) { void openSettings(); return; }
-    if (el.closest('.addlink')) { openListEditor(null); return; }
+    if (el.closest('.sidebar-settings')) { if (await leaveEditor()) void openSettings(); return; }
+    if (el.closest('.addlink')) { if (await leaveEditor()) openListEditor(null); return; }
     const v = el.closest<HTMLElement>('[data-view]');
     const l = el.closest<HTMLElement>('[data-list]');
     const g = el.closest<HTMLElement>('[data-tag]');
     if (!v && !l && !g) return;
-    if (editing != null) void commitEdit(true);
+    if (!(await leaveEditor())) return;
     closeDetail(false);
     if (v) { store.state.view = v.dataset.view as store.ViewKind; store.state.listId = null; store.state.tag = null; }
     else if (l) { store.state.view = 'list'; store.state.listId = Number(l.dataset.list); store.state.tag = null; }
@@ -502,11 +511,12 @@ function bind(): void {
     if (store.state.listId != null) openListEditor(store.state.listId);
   });
 
-  $('#rows')!.addEventListener('click', (e) => {
+  $('#rows')!.addEventListener('click', async (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
     if (!btn) return;
     const rowEl = (e.target as HTMLElement).closest<HTMLElement>('.row');
     if (!rowEl) {
+      if (!(await leaveEditor())) return;
       if (btn.dataset.act === 'fold') { store.state.doneOpen = !store.state.doneOpen; render(); $('.fold')?.focus(); }
       else if (btn.dataset.act === 'clear-filter') {
         store.state.tag = null; store.state.q = '';
@@ -518,7 +528,7 @@ function bind(): void {
     const id = Number(rowEl.dataset.id);
     const act = btn.dataset.act;
     const tag = btn.dataset.tag;
-    if (editing != null && editing !== id && act !== 'edit' && act !== 'info') void commitEdit(true);
+    if (editing != null && editing !== id && act !== 'edit' && act !== 'info' && !(await leaveEditor())) return;
 
     if (act === 'toggle') {
       const epoch = store.currentDatabaseEpoch();
@@ -541,7 +551,7 @@ function bind(): void {
     } else if (act === 'info') {
       void openDetail(id);
     } else if (act === 'tag') {
-      if (editing != null) void commitEdit(true);
+      if (!(await leaveEditor())) return;
       store.state.tag = store.state.tag === tag ? null : (tag || null);
       render();
       $('.trow[aria-pressed="true"]')?.focus();
@@ -579,7 +589,13 @@ function bind(): void {
   $('#q')!.addEventListener('input', (e) => {
     const value = (e.target as HTMLInputElement).value.trim();
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => { void store.setSearch(value); }, 150);
+    searchTimer = window.setTimeout(async () => {
+      if (!(await leaveEditor())) {
+        if ($<HTMLInputElement>('#q')!.value.trim() === value) $<HTMLInputElement>('#q')!.value = store.state.q;
+        return;
+      }
+      if ($<HTMLInputElement>('#q')!.value.trim() === value) void store.setSearch(value);
+    }, 150);
   });
   $('#q')!.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -705,7 +721,9 @@ function bind(): void {
 
   document.addEventListener('pointerdown', (e) => {
     const el = e.target as HTMLElement;
-    if (editing != null && !el.closest('.row.editing') && !el.closest('#rows')) {
+    // Click handlers for navigation must own their save, otherwise a
+    // pointerdown starts a duplicate save before the click can await it.
+    if (editing != null && !el.closest('.row.editing') && !el.closest('#rows, .sidebar, #filterBar, #q')) {
       void commitEdit(true);
     }
     if (openId != null && !el.closest('#dpop') && !el.closest('[data-act="info"]')) {

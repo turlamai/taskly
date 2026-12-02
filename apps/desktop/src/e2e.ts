@@ -149,7 +149,7 @@ export async function bootE2E(): Promise<void> {
     openEdit(t1);
     await until(() => !!$('.row.editing'), 'j02 editor reopen');
     setInput(id<HTMLInputElement>('etitle'), 'alpha clicked');
-    document.querySelector('.sidebar')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    document.querySelector('.pane')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     await until(() => !$('.row.editing'), 'j02 click-away closed editor');
     await until(() => store.taskById(t1)?.text === 'alpha clicked', 'j02 click-away commit');
     await store.refresh();
@@ -190,6 +190,11 @@ export async function bootE2E(): Promise<void> {
     assert($('.row.editing') != null, 'draft discarded on save failure');
     assert(id<HTMLInputElement>('etitle')?.value.length === 1001, 'draft fields lost');
     assert(store.taskById(t1)?.text === 'alpha saved', 'stored record mutated on failure');
+    const beforeView = store.state.view;
+    click($('[data-view="planned"]'));
+    await wait(250);
+    assert(store.state.view === beforeView, 'j04 failed draft allowed navigation');
+    assert(id<HTMLInputElement>('etitle')?.value.length === 1001, 'j04 navigation discarded draft');
     setInput(id<HTMLInputElement>('etitle'), 'alpha saved');
     key(id('etitle'), 'Escape');
     await until(() => !$('.row.editing'), 'j04 escape closed editor');
