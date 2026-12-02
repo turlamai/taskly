@@ -19,15 +19,18 @@ const $ = <T extends HTMLElement = HTMLElement>(s: string, r?: ParentNode) => (r
 const $$ = <T extends HTMLElement = HTMLElement>(s: string, r?: ParentNode) => Array.from((r || document).querySelectorAll(s)) as T[];
 
 let editing: number | null = null;
-let draft: { text: string; dueDate: string; dueTime: string; priority: number; notes: string } | null = null;
+type Draft = { text: string; dueDate: string; dueTime: string; priority: number; notes: string };
+let draft: Draft | null = null;
 let openId: number | null = null;
 let renderedEpoch = store.currentDatabaseEpoch();
-let renderedDraft: typeof draft = null;
-const savingDrafts = new WeakSet<NonNullable<typeof draft>>();
+let renderedDraft: Draft | null = null;
+const savingDrafts = new WeakSet<Draft>();
 let delArmed = false;
 let undoTask: Task | null = null;
 let undoTimer = 0;
 let searchTimer = 0;
+let composing = false;
+let deferredRows = false;
 
 const PRIO_KEYS = ['prioNone', 'prioLow', 'prioMedium', 'prioHigh'];
 
@@ -171,6 +174,9 @@ function emptyHTML(): string {
 }
 
 function renderRows(): void {
+  // Never detach an input while the native IME owns its composition.
+  if (composing && draft && renderedDraft === draft) { deferredRows = true; return; }
+  deferredRows = false;
   const all = store.visible();
   const open = all.filter((x) => !x.completed);
   const done = all.filter((x) => x.completed);
@@ -228,6 +234,8 @@ function render(): void {
     renderedEpoch = epoch;
     editing = null;
     draft = null;
+    composing = false;
+    deferredRows = false;
     closeDetail(false);
     hideUndo();
     window.clearTimeout(searchTimer);
@@ -256,7 +264,7 @@ async function commitEdit(save: boolean): Promise<boolean> {
   const task = store.taskById(editing);
   const id = editing;
   const d = draft;
-  if (d && savingDrafts.has(d)) return false;
+  if (save && (composing || (d && savingDrafts.has(d)))) return false;
   if (save && task && d) {
     syncDraft();
     const submitted = { ...d };
@@ -271,6 +279,7 @@ async function commitEdit(save: boolean): Promise<boolean> {
         draft = d;
         render();
       }
+      savingDrafts.delete(d);
       announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e)));
       return false;
     } finally {
@@ -289,8 +298,10 @@ async function commitEdit(save: boolean): Promise<boolean> {
   return editing == null;
 }
 
-function openEdit(id: number): void {
-  if (editing != null && editing !== id) void commitEdit(true);
+async function openEdit(id: number): Promise<void> {
+  const epoch = store.currentDatabaseEpoch();
+  if (editing != null && editing !== id && !(await commitEdit(true))) return;
+  if (epoch !== store.currentDatabaseEpoch()) return;
   if (openId === id) closeDetail(false);
   const task = store.taskById(id);
   if (!task) return;
@@ -392,8 +403,10 @@ async function persistDetail(mut: (task: Task) => Task): Promise<void> {
   }
 }
 
-function openDetail(id: number): void {
-  if (editing != null) void commitEdit(true);
+async function openDetail(id: number): Promise<void> {
+  const epoch = store.currentDatabaseEpoch();
+  if (editing != null && !(await commitEdit(true))) return;
+  if (epoch !== store.currentDatabaseEpoch()) return;
   const task = store.taskById(id);
   if (!task) return;
   if (openId === id) { closeDetail(true); return; }
@@ -505,7 +518,7 @@ function bind(): void {
     const id = Number(rowEl.dataset.id);
     const act = btn.dataset.act;
     const tag = btn.dataset.tag;
-    if (editing != null && editing !== id) void commitEdit(true);
+    if (editing != null && editing !== id && act !== 'edit' && act !== 'info') void commitEdit(true);
 
     if (act === 'toggle') {
       const epoch = store.currentDatabaseEpoch();
@@ -524,9 +537,9 @@ function bind(): void {
       }).catch(e => announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e))));
     } else if (act === 'edit') {
       if (editing === id) { void commitEdit(true).then(ok => { if (ok) focusTitle(id); }); }
-      else openEdit(id);
+      else void openEdit(id);
     } else if (act === 'info') {
-      openDetail(id);
+      void openDetail(id);
     } else if (act === 'tag') {
       if (editing != null) void commitEdit(true);
       store.state.tag = store.state.tag === tag ? null : (tag || null);
@@ -543,7 +556,14 @@ function bind(): void {
     }
   });
 
+  $('#rows')!.addEventListener('compositionstart', () => { composing = true; });
+  $('#rows')!.addEventListener('compositionend', () => {
+    composing = false;
+    syncDraft();
+    if (deferredRows) render();
+  });
   $('#rows')!.addEventListener('keydown', (e) => {
+    if (e.isComposing || composing) return;
     const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
     const id = row ? Number(row.dataset.id) : 0;
     if (e.key === 'Enter' && !e.isComposing && (e.target as HTMLElement).id === 'etitle') {
@@ -694,7 +714,7 @@ function bind(): void {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!store.dbOpen || document.querySelector('dialog[open]')) return;
+    if (e.isComposing || composing || !store.dbOpen || document.querySelector('dialog[open]')) return;
     if (!$('#settingsSheetWrap')!.hidden || !$('listSheetWrap')!.hidden) return;
     if (e.key === 'Escape') {
       if (openId != null) { closeDetail(true); return; }

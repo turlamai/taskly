@@ -163,7 +163,11 @@ export async function bootE2E(): Promise<void> {
     assert(!!$('.enotes'), 'j03 enotes missing');
     setInput(id<HTMLInputElement>('etitle'), 'alpha saved');
     setInput($('.enotes') as HTMLTextAreaElement | null, 'note via save');
+    const composingInput = id<HTMLInputElement>('etitle')!;
+    composingInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));
     await store.refresh();
+    assert(id('etitle') === composingInput && composingInput.isConnected, 'j03 refresh detached composing input');
+    composingInput.dispatchEvent(new Event('compositionend', { bubbles: true }));
     assert(id<HTMLInputElement>('etitle')?.value === 'alpha saved', 'j03 refresh discarded title draft');
     assert(($('.enotes') as HTMLTextAreaElement | null)?.value === 'note via save', 'j03 refresh discarded notes draft');
     click($('.row.editing [data-act="save"]'));
@@ -180,8 +184,9 @@ export async function bootE2E(): Promise<void> {
     openEdit(t1);
     await until(() => !!$('.row.editing'), 'j04 editor open');
     setInput(id<HTMLInputElement>('etitle'), 'x'.repeat(1001));
+    const previousAnnouncement = live();
     click($('.row.editing [data-act="save"]'));
-    await until(() => live().length > 0, 'j04 failure announced');
+    await until(() => live().length > 0 && live() !== previousAnnouncement, 'j04 failure announced');
     assert($('.row.editing') != null, 'draft discarded on save failure');
     assert(id<HTMLInputElement>('etitle')?.value.length === 1001, 'draft fields lost');
     assert(store.taskById(t1)?.text === 'alpha saved', 'stored record mutated on failure');
