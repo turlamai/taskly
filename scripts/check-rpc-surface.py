@@ -35,12 +35,12 @@ def main() -> int:
         for f in rec["fields"]:
             check_type(f["type"], name + "." + f["name"])
     client = ROOT / "packages/core/src/rpc.ts"
-    before = client.read_bytes()
+    before = client.read_text(encoding="utf-8")
     probe = subprocess.run([sys.executable, str(ROOT / "scripts/gen-rpc-types.py")],
                            capture_output=True, text=True)
     if probe.returncode:
         errors.append(probe.stderr)
-    elif before != client.read_bytes():
+    elif before != client.read_text(encoding="utf-8"):
         errors.append("generated client is stale")
     if errors:
         print("\n".join(errors))
