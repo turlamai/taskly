@@ -18,7 +18,7 @@ concurrency:
 
 # Same pins as ci.yml (scripts/check-dependency-pins.sh gates the alignment).
 env:
-  GLAZE_PIN: c0a8063125c9c7a861f4b57e307b413d93fe3509
+  GLAZE_PIN: 9b42a5880b28a8ff84d991fa7967d2d931f5b4e6
 
 # Executable acceptance for the glaze rewrite (issue #141): verify.rkt boots
 # the REAL packaged-shape app (thin host + web UI + in-process engine) in a
