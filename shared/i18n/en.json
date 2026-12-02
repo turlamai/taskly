@@ -58,6 +58,7 @@
   "detailNoSubtasksTag": "No subtasks",
   "detailNoTags": "No tags yet",
   "detailSaveFailed": "Save failed: {0}",
+  "detailDiscardField": "Discard this change",
   "closeDetail": "Close details",
   "fieldTitle": "Title",
   "fieldDate": "Date",

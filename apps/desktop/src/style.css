@@ -210,3 +210,7 @@ body { padding: 0; background: var(--bg); display: block; }
 /* Per-field autosave failures are visible and associated with their control. */
 .detail-field-error { color: var(--danger); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; margin: 4px 0 10px; }
 .dpop .input[aria-invalid="true"] { border-color: var(--danger); }
+
+.detail-field-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.detail-field-error > span { flex: 1 1 140px; }
+.detail-discard { font-size: 12px; flex: none; }

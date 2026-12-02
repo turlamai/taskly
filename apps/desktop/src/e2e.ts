@@ -246,6 +246,12 @@ export async function bootE2E(): Promise<void> {
     assert(store.taskById(t1)?.text === 'alpha saved', 'j07 rejected title persisted');
     change(id<HTMLInputElement>('fTitle'), 'alpha saved');
     await until(() => id('detail-error-fTitle') == null && !id('fTitle')?.hasAttribute('aria-invalid'), 'j07 corrected field cleared error');
+    change(id<HTMLInputElement>('fTitle'), 'y'.repeat(1001));
+    await until(() => id('detail-error-fTitle') != null, 'j07 second rejection');
+    click($('#detail-error-fTitle [data-discard-field]'));
+    await until(() => id('detail-error-fTitle') == null, 'j07 discarded rejected field');
+    assert(id<HTMLInputElement>('fTitle')?.value === 'alpha saved', 'j07 discard did not restore saved title');
+    assert(store.taskById(t1)?.notes === 'detail note', 'j07 discard changed saved notes');
     closeDetail();
     await until(() => id('dpop')?.hidden === true, 'j07 detail closed');
   });

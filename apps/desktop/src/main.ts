@@ -416,8 +416,16 @@ function showDetailError(field: string, message: string): void {
   const error = document.createElement('div');
   error.id = 'detail-error-' + control.id;
   error.className = 'detail-field-error';
-  error.textContent = message;
-  error.setAttribute('role', 'alert');
+  const description = document.createElement('span');
+  description.textContent = message;
+  description.setAttribute('role', 'alert');
+  error.append(description);
+  const discard = document.createElement('button');
+  discard.type = 'button';
+  discard.className = 'btn detail-discard';
+  discard.textContent = t('detailDiscardField');
+  discard.dataset.discardField = field;
+  error.append(discard);
   const anchor = control.closest('.field') || control;
   anchor.after(error);
   control.setAttribute('aria-invalid', 'true');
@@ -473,6 +481,26 @@ async function openDetail(id: number): Promise<void> {
   render();
   const input = $<HTMLInputElement>('#fTitle');
   if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+function discardDetailField(field: string): void {
+  const task = currentDetail();
+  if (!task || detailPending.size || !$(field)?.hasAttribute('aria-invalid')) return;
+  const values: Record<string, string> = {
+    '#fTitle': task.text, '#fNote': task.notes || '', '#fUrl': task.url || '',
+    '#fDate': task.dueDate || '', '#fTime': task.dueTime || '', '#fList': String(task.listId),
+    '#fTagAdd': '', '#fSubAdd': '',
+  };
+  const value = values[field];
+  const control = $(field);
+  if (value !== undefined && (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) control.value = value;
+  if (field === '#fDate') $<HTMLInputElement>('#fTime')!.value = task.dueTime || '';
+  if (field === '#fPrio') renderPrio();
+  if (field === '#fTags') renderCardTags();
+  if (field === '#fSubs') renderSubs();
+  clearDetailError(field);
+  control?.focus();
+  announce(t('statusTaskEditCancelled'));
 }
 
 function detailCanLeave(): boolean {
@@ -782,7 +810,10 @@ function bind(): void {
     });
   });
   $('#dpop')!.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('[data-act="close-detail"]')) closeDetail(true);
+    const target = e.target as HTMLElement;
+    const discard = target.closest<HTMLElement>('[data-discard-field]');
+    if (discard?.dataset.discardField) { discardDetailField(discard.dataset.discardField); return; }
+    if (target.closest('[data-act="close-detail"]')) closeDetail(true);
   });
 
   $('#undoBtn')!.addEventListener('click', () => {

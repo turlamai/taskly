@@ -58,6 +58,7 @@
   "detailNoSubtasksTag": "无子任务",
   "detailNoTags": "还没有标签",
   "detailSaveFailed": "保存失败：{0}",
+  "detailDiscardField": "放弃此修改",
   "closeDetail": "关闭详情",
   "fieldTitle": "标题",
   "fieldDate": "日期",
