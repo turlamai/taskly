@@ -163,6 +163,9 @@ export async function bootE2E(): Promise<void> {
     assert(!!$('.enotes'), 'j03 enotes missing');
     setInput(id<HTMLInputElement>('etitle'), 'alpha saved');
     setInput($('.enotes') as HTMLTextAreaElement | null, 'note via save');
+    await store.refresh();
+    assert(id<HTMLInputElement>('etitle')?.value === 'alpha saved', 'j03 refresh discarded title draft');
+    assert(($('.enotes') as HTMLTextAreaElement | null)?.value === 'note via save', 'j03 refresh discarded notes draft');
     click($('.row.editing [data-act="save"]'));
     await until(() => !$('.row.editing'), 'j03 Save closed editor');
     openEdit(t1);

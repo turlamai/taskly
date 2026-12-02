@@ -21,6 +21,9 @@ const $$ = <T extends HTMLElement = HTMLElement>(s: string, r?: ParentNode) => A
 let editing: number | null = null;
 let draft: { text: string; dueDate: string; dueTime: string; priority: number; notes: string } | null = null;
 let openId: number | null = null;
+let renderedEpoch = store.currentDatabaseEpoch();
+let renderedDraft: typeof draft = null;
+const savingDrafts = new WeakSet<NonNullable<typeof draft>>();
 let delArmed = false;
 let undoTask: Task | null = null;
 let undoTimer = 0;
@@ -185,7 +188,27 @@ function renderRows(): void {
       html += '<div class="donegroup"' + (store.state.doneOpen ? '' : ' hidden') + '>' + done.map(rowHTML).join('') + '</div>';
     }
   }
-  $('#rows')!.innerHTML = html;
+  const rows = $('#rows')!;
+  const active = document.activeElement;
+  const field = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
+  const editorField = field && rows.contains(field) && (field.id === 'etitle' || field.classList.contains('enotes')) ? field : null;
+  const selection = editorField ? [editorField.selectionStart, editorField.selectionEnd, editorField.selectionDirection] as const : null;
+  const fieldSelector = editorField?.id === 'etitle' ? '#etitle' : '.enotes';
+  const editorRow = editing == null || renderedDraft !== draft ? null : rows.querySelector<HTMLElement>('.row.editing[data-id="' + editing + '"]');
+  const scroll = rows.scrollTop;
+  rows.innerHTML = html;
+  // Keep the live editor DOM during snapshot pushes (including IME composition).
+  const replacement = editing == null ? null : rows.querySelector<HTMLElement>('.row.editing[data-id="' + editing + '"]');
+  if (editorRow && replacement) replacement.replaceWith(editorRow);
+  renderedDraft = draft;
+  rows.scrollTop = scroll;
+  if (editorField && selection && editorRow && replacement) {
+    const restored = rows.querySelector<HTMLInputElement | HTMLTextAreaElement>(fieldSelector);
+    if (restored) {
+      restored.focus({ preventScroll: true });
+      if (selection[0] !== null && selection[1] !== null) restored.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
+    }
+  }
   const card = $('#dpop')!;
   if (openId != null) {
     const row = $('.row[data-id="' + openId + '"]');
@@ -200,6 +223,18 @@ function renderStatus(): void {
 }
 
 function render(): void {
+  const epoch = store.currentDatabaseEpoch();
+  if (renderedEpoch !== epoch) {
+    renderedEpoch = epoch;
+    editing = null;
+    draft = null;
+    closeDetail(false);
+    hideUndo();
+    window.clearTimeout(searchTimer);
+    $<HTMLInputElement>('#q')!.value = store.state.q;
+  } else if (renderedDraft === draft) {
+    syncDraft();
+  }
   applyStaticI18n();
   renderSidebar();
   renderHeader();
@@ -216,16 +251,19 @@ function syncDraft(): void {
   if (noteEl && draft) draft.notes = noteEl.value;
 }
 
-async function commitEdit(save: boolean): Promise<void> {
-  if (editing == null) return;
+async function commitEdit(save: boolean): Promise<boolean> {
+  if (editing == null) return false;
   const task = store.taskById(editing);
   const id = editing;
   const d = draft;
+  if (d && savingDrafts.has(d)) return false;
   if (save && task && d) {
     syncDraft();
-    const text = d.text.trim();
+    const submitted = { ...d };
+    const text = submitted.text.trim();
+    savingDrafts.add(d);
     try {
-      await store.patchTask(id, current => ({ ...current, text: text || current.text, dueDate: d.dueDate || null, dueTime: d.dueTime || null, priority: d.priority, notes: d.notes.trim() || null }));
+      await store.patchTask(id, current => ({ ...current, text: text || current.text, dueDate: submitted.dueDate || null, dueTime: submitted.dueTime || null, priority: submitted.priority, notes: submitted.notes.trim() || null }));
     } catch (e) {
       // PRODUCT-SPEC §6 (quick edit → save failure): the draft stays
       // available for correction/retry; the stored record is untouched.
@@ -234,15 +272,21 @@ async function commitEdit(save: boolean): Promise<void> {
         render();
       }
       announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e)));
-      return;
+      return false;
+    } finally {
+      savingDrafts.delete(d);
+    }
+    if (draft === d) {
+      syncDraft();
+      if (d.text !== submitted.text || d.notes !== submitted.notes || d.dueDate !== submitted.dueDate || d.dueTime !== submitted.dueTime || d.priority !== submitted.priority) return false;
     }
   }
   if (editing === id && draft === d) {
     editing = null;
     draft = null;
   }
-  void id;
   render();
+  return editing == null;
 }
 
 function openEdit(id: number): void {
@@ -479,7 +523,7 @@ function bind(): void {
         announce(t('statusUpdateTaskState'));
       }).catch(e => announce(t('detailSaveFailed', e instanceof Error ? e.message : String(e))));
     } else if (act === 'edit') {
-      if (editing === id) { void commitEdit(true).then(() => focusTitle(id)); }
+      if (editing === id) { void commitEdit(true).then(ok => { if (ok) focusTitle(id); }); }
       else openEdit(id);
     } else if (act === 'info') {
       openDetail(id);
@@ -489,9 +533,9 @@ function bind(): void {
       render();
       $('.trow[aria-pressed="true"]')?.focus();
     } else if (act === 'save') {
-      void commitEdit(true).then(() => { focusTitle(id); announce(t('statusTaskUpdated')); });
+      void commitEdit(true).then(ok => { if (ok) { focusTitle(id); announce(t('statusTaskUpdated')); } });
     } else if (act === 'cancel') {
-      void commitEdit(false).then(() => focusTitle(id));
+      void commitEdit(false).then(ok => { if (ok) focusTitle(id); });
     } else if (act === 'cycle-date') {
       cycleDate();
     } else if (act === 'cycle-prio') {
@@ -504,11 +548,11 @@ function bind(): void {
     const id = row ? Number(row.dataset.id) : 0;
     if (e.key === 'Enter' && !e.isComposing && (e.target as HTMLElement).id === 'etitle') {
       e.preventDefault();
-      void commitEdit(true).then(() => focusTitle(id));
+      void commitEdit(true).then(ok => { if (ok) focusTitle(id); });
     }
     if (e.key === 'Escape' && editing != null) {
       e.preventDefault();
-      void commitEdit(false).then(() => focusTitle(id));
+      void commitEdit(false).then(ok => { if (ok) focusTitle(id); });
     }
   });
 
