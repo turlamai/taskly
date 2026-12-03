@@ -1,8 +1,10 @@
 #lang racket/base
 ;; Staged v6 migration on an isolated candidate connection only.
 ;; Never called by the v5 open path. The caller owns backup and cutover.
-(require db racket/match "planning.rkt" "errors.rkt")
-(provide migrate-planning-candidate! candidate-plan candidate-set-plan!)
+(require db racket/match json "planning.rkt" "errors.rkt" "clock.rkt")
+(provide migrate-planning-candidate! candidate-plan candidate-set-plan!
+         candidate-complete! candidate-reopen! candidate-focus candidate-toggle-focus!
+         candidate-review (struct-out planning-review))
 
 (define (fail message) (raise-taskly 'database 4 message))
 (define (nullable value) (if value value sql-null))
@@ -63,3 +65,103 @@
                  (nullable (task-plan-deadline plan))
                  (nullable (task-plan-deadline plan)) id)
      plan)))
+
+;; Explicit completion (not a toggle): replay returns the same successor.
+;; The isolated candidate connection is serialized by its owning worker.
+(define (check-day day)
+  (unless (civil-day? day) (fail "Invalid planning day.")))
+(define (task-state conn id)
+  (or (query-maybe-row conn "SELECT t.completed,p.successor_id FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.id=?" id)
+      (fail "Task planning record not found.")))
+
+(define (reset-subtasks raw)
+  (cond
+    [(sql-null? raw) sql-null]
+    [else
+     (define items (string->jsexpr raw))
+     (unless (and (list? items)
+                  (andmap (lambda (item)
+                            (and (hash? item) (string? (hash-ref item 'text #f))
+                                 (boolean? (hash-ref item 'done 'invalid)))) items))
+       (fail "Invalid subtask data; recurrence not created."))
+     (jsexpr->string (map (lambda (item) (hash-set item 'done #f)) items))]))
+
+(define (candidate-complete! conn id day)
+  (check-day day)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (match-define (vector completed successor) (task-state conn id))
+     (cond
+       [(= completed 1) (value-or-false successor)]
+       [(not (sql-null? successor)) (fail "Incomplete task already has a successor.")]
+       [else
+        (define next (next-occurrence (candidate-plan conn id) day))
+        (define new-id
+          (and next
+               (let ([subtasks (reset-subtasks (query-value conn "SELECT subtasks FROM tasks WHERE id=?" id))])
+                 (query-exec conn
+                             "INSERT INTO tasks(list_id,text,due_date,due_time,completed,created_at,notes,priority,tags,subtasks,url) SELECT list_id,text,?,CASE WHEN ? IS NULL THEN NULL ELSE due_time END,0,?,notes,priority,tags,?,url FROM tasks WHERE id=?"
+                             (nullable (task-plan-deadline next))
+                             (nullable (task-plan-deadline next))
+                             (local-timestamp) subtasks id)
+                 (let ([new-id (query-value conn "SELECT last_insert_rowid()")])
+                   (query-exec conn "INSERT INTO task_plans(task_id,schedule,start_date,deadline,recurrence,anchor) VALUES(?,?,?,?,?,?)"
+                               new-id (symbol->string (task-plan-schedule next))
+                               (nullable (task-plan-start next))
+                               (nullable (task-plan-deadline next))
+                               (symbol->string (task-plan-recurrence next))
+                               (nullable (task-plan-anchor next)))
+                   new-id))))
+        (query-exec conn "UPDATE tasks SET completed=1 WHERE id=?" id)
+        (query-exec conn "UPDATE task_plans SET completed_on=?,successor_id=? WHERE task_id=?" day (nullable new-id) id)
+        new-id]))))
+
+(define (candidate-reopen! conn id)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (match-define (vector completed successor) (task-state conn id))
+     (cond
+       [(not (sql-null? successor)) 'locked]
+       [(= completed 0) 'unchanged]
+       [else
+        (query-exec conn "UPDATE tasks SET completed=0 WHERE id=?" id)
+        (query-exec conn "UPDATE task_plans SET completed_on=NULL WHERE task_id=?" id)
+        'restored]))))
+
+(define (candidate-focus conn day)
+  (require-v6 conn)
+  (check-day day)
+  (query-list conn "SELECT f.task_id FROM daily_focus f JOIN tasks t ON t.id=f.task_id JOIN task_plans p ON p.task_id=t.id WHERE f.day=? ORDER BY f.slot" day))
+
+(define (candidate-toggle-focus! conn day id)
+  (check-day day)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (define ids (candidate-focus conn day))
+     (define plan (candidate-plan conn id))
+     (define eligible?
+       (and plan
+            (= 0 (query-value conn "SELECT completed FROM tasks WHERE id=?" id))
+            (plan-in-view? plan 'today day)))
+     (define-values (result next) (daily-focus-toggle ids id eligible?))
+     (when (memq result '(added removed))
+       (query-exec conn "DELETE FROM daily_focus WHERE day=?" day)
+       (for ([task-id (in-list next)] [slot (in-naturals 1)])
+         (query-exec conn "INSERT INTO daily_focus(day,slot,task_id) VALUES(?,?,?)" day slot task-id)))
+     result)))
+
+(struct planning-review (completed remaining inbox) #:transparent)
+(define (candidate-review conn day)
+  (require-v6 conn)
+  (check-day day)
+  (define ids (query-list conn "SELECT t.id FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.completed=0 ORDER BY t.id"))
+  (planning-review
+   (query-list conn "SELECT t.id FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.completed=1 AND p.completed_on=? ORDER BY t.id" day)
+   (filter (lambda (id) (plan-in-view? (candidate-plan conn id) 'today day)) ids)
+   (filter (lambda (id) (plan-in-view? (candidate-plan conn id) 'inbox day)) ids)))

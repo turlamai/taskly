@@ -200,3 +200,7 @@ Starting SHA 67dea3cad5393bc723b7c3ca3a201456a98f8007; policy blobs 5d51e402da8b
 ### Persistence preparation
 
 Start 84f1c36d3e471d9e8801261fac1fb964c6a8c306. Family policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Prior head 12/12 checks passed. Isolated candidate migration and newer-version rejection added; v5 runtime unchanged for supported DBs. Visual gate still open.
+
+### Candidate completion and focus
+
+Start b71aa3b3b60bfd0ccb0126cd947af364aa04a380 (12/12 checks successful). Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added transaction-based completion, replay handling, focus and review candidate APIs and regression fixtures. No production V6 cutover. Visual gate remains open.
