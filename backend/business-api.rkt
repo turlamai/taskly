@@ -11,7 +11,8 @@
          racket/string
          racket/async-channel
          (prefix-in dto: "../racket/taskly/dto.rkt")
-         (prefix-in engine: "../racket/taskly/backend.rkt"))
+         (prefix-in engine: "../racket/taskly/backend.rkt")
+         "planning-candidate.rkt")
 
 (provide rpc-spec
          rpc-names
@@ -172,7 +173,7 @@
               (with-handlers ([exn:fail? (lambda (e) (async-channel-put reply (cons 'error e)))])
                 (async-channel-put reply (cons 'ok (thunk))))
               (loop)))))))))
-(provide start-business-worker!)
+(provide start-business-worker! planning-candidate/json close-planning-candidate!)
 (define (on-business-worker thunk)
   (unless (unbox worker) (error 'taskly "business worker not started"))
   (define reply (make-async-channel))
@@ -226,3 +227,17 @@
                                 (exn-message e) (current-continuation-marks))))])
        (dto->json (apply (hash-ref handlers name) arguments)
                    (hash-ref spec 'result))))))
+
+;; The production V5 worker is reused, but its database/session is never
+;; passed to the candidate adapter. Candidate files are host-selected.
+(define candidate (make-planning-candidate))
+(define (planning-candidate/json method args)
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       (candidate-dispatch! candidate method args)))))
+(define (close-planning-candidate!)
+  (when (unbox worker)
+    (on-business-worker (lambda () (candidate-close! candidate)))))

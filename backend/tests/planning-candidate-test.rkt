@@ -1,0 +1,33 @@
+#lang racket/base
+(require db rackunit racket/file
+         "../planning-candidate.rkt"
+         "../../racket/taskly/db.rkt"
+         "../../racket/taskly/planning-store.rkt")
+(define root (make-temporary-file "taskly-candidate-host-~a" 'directory))
+(define path (build-path root "candidate.db"))
+(define c (make-planning-candidate))
+(define day "2026-12-03")
+(define plan (hasheq 'schedule "dated" 'start day 'deadline day 'recurrence "weekly" 'anchor 'null))
+(parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+ (dynamic-wind void
+  (lambda ()
+   (putenv "TASKLY_E2E" "0")
+   (putenv "TASKLY_PLANNING_CANDIDATE" (path->string path))
+   (check-equal? (candidate-dispatch! c "status" (hasheq)) (hasheq 'enabled #f))
+   (check-exn exn:fail? (lambda () (candidate-dispatch! c "create" (hasheq))))
+   (check-false (file-exists? path))
+   (putenv "TASKLY_E2E" "1")
+   (close-taskly-db (create-taskly-db path))
+   (check-exn exn:fail? (lambda () (candidate-dispatch! c "snapshot" (hasheq 'day day 'view "today" 'project 'null))))
+   (define conn (sqlite3-connect #:database path #:mode 'read/write))
+   (dynamic-wind void (lambda () (migrate-planning-candidate! conn)) (lambda () (disconnect conn)))
+   (define created (candidate-dispatch! c "create" (hasheq 'title "Review" 'plan plan 'project 'null)))
+   (define id (hash-ref created 'id))
+   (check-equal? (hash-ref (candidate-dispatch! c "detail" (hasheq 'id id)) 'title) "Review")
+   (candidate-dispatch! c "complete" (hasheq 'id id 'day day))
+   (candidate-close! c)
+   (check-true (hash-ref (candidate-dispatch! c "detail" (hasheq 'id id)) 'completed))
+   (check-exn exn:fail? (lambda () (candidate-dispatch! c "open" (hasheq 'path "other.db"))))
+   (putenv "TASKLY_E2E" "0")
+   (check-exn exn:fail? (lambda () (candidate-dispatch! c "detail" (hasheq 'id id)))))
+  (lambda () (candidate-close! c) (delete-directory/files root))))

@@ -161,6 +161,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/host/planning_candidate"
+    },
+    {
+      "method": "POST",
       "path": "/api/host/e2e"
     },
     {
@@ -348,6 +352,30 @@
                 "name": "String"
               },
               "kind": "optional"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "hostPlanning_candidate",
+        "parameters": [
+          {
+            "name": "method",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "args",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
             }
           }
         ],

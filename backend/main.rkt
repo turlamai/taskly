@@ -317,6 +317,12 @@
    (when (and wv (not (webview-closed? wv))) (webview-close wv))
    #t]
 
+  ;; Development candidate only. Uses the existing authenticated Glaze
+  ;; carrier and the persistent business worker. No path from the page.
+  [(POST "api/host/planning_candidate" #:returns GValue)
+   (planningCandidate [method GString] [args GValue])
+   (planning-candidate/json method args)]
+
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
   ;; The web UI carries an in-page journey harness (#e2e) because glaze
   ;; exposes no JS injection into the webview. These routes are inert
@@ -582,6 +588,7 @@
     (host-apply-shortcut! (config-ref (read-config) "global-quick-add" ""))))
 
 (define (host-teardown!)
+  (close-planning-candidate!)
   (hotkey-unregister-all!)
   (define t (unbox tray-handle))
   (when t (with-handlers ([exn:fail? (lambda (_) (void))]) (tray-close t)))
