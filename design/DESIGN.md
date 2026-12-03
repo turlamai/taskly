@@ -212,3 +212,7 @@ Start 3e2fcfce6301d7bb03d7d278a94f1e7ddee61d3e; previous core failure was JSON h
 ### Candidate logical backup checkpoint
 
 Start d1beb65862cbab222bd0c8165de92ec2a062048c; prior CI still queued. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added v2 logical export/validation/restore, v1 conversion and rollback tests. No production activation. Visual gate remains open.
+
+### Application session checkpoint
+
+Start 73d7de9991f7b04bc19e81c408ac0b0f468afc9b; 12/12 prior checks successful. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Candidate session serializes commands and tests concurrent repeated completion, persistence, backup round trip and closed-session rejection. No transport or production migration enabled. Visual gate remains open.
