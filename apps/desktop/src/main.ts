@@ -24,6 +24,7 @@ let draft: Draft | null = null;
 let openId: number | null = null;
 let detailSession = 0;
 let detailSaveSequence = 0;
+let detailCloseRequested = false;
 const detailPending = new Set<number>();
 const detailFieldVersions = new Map<string, number>();
 let renderedEpoch = store.currentDatabaseEpoch();
@@ -403,6 +404,7 @@ function clearDetailError(field: string): void {
 function clearDetailErrors(): void {
   detailFieldVersions.clear();
   detailPending.clear();
+  detailCloseRequested = false;
   $$('#dpop .detail-field-error').forEach(error => {
     const field = error.id.replace('detail-error-', '');
     clearDetailError('#' + field);
@@ -447,6 +449,7 @@ async function persistDetail(field: string, mut: (task: Task) => Task): Promise<
   } catch (e) {
     if (current() && detailFieldVersions.get(field) === version) {
       const message = t('detailSaveFailed', e instanceof Error ? e.message : String(e));
+      detailCloseRequested = false;
       showDetailError(field, message);
       announce(message);
     }
@@ -456,6 +459,7 @@ async function persistDetail(field: string, mut: (task: Task) => Task): Promise<
   }
   if (!current()) return false;
   if (detailFieldVersions.get(field) === version) clearDetailError(field);
+  if (detailCloseRequested && detailCanLeave()) { closeDetail(true); return false; }
   const after = store.taskById(task.id);
   if (after && !store.inView(after) && closeDetail(false)) {
     announce(t('taskMovedOutOfView'));
@@ -508,7 +512,10 @@ function detailCanLeave(): boolean {
 }
 
 function closeDetail(refocus: boolean, force = false): boolean {
-  if (!force && !detailCanLeave()) return false;
+  if (!force && !detailCanLeave()) {
+    if (refocus && detailPending.size && !$('#dpop .detail-field-error')) detailCloseRequested = true;
+    return false;
+  }
   const id = openId;
   detailSession++;
   clearDetailErrors();
