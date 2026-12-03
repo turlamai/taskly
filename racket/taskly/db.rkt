@@ -69,6 +69,8 @@
 
 (define (migrate! conn)
   (define old-version (query-value conn "PRAGMA user_version"))
+  (when (> old-version database-version)
+    (raise-taskly 'database 4 "Database was created by a newer Taskly version."))
   (call-with-transaction
    conn
    (lambda ()
@@ -107,6 +109,9 @@
                      (lambda (e)
                        (disconnect conn)
                        (raise e))])
+      ;; Reject newer databases before changing their journal mode or schema.
+      (when (> (query-value conn "PRAGMA user_version") database-version)
+        (raise-taskly 'database 4 "Database was created by a newer Taskly version."))
       (query-exec conn "PRAGMA journal_mode = WAL")
       (migrate! conn)
       (taskly-db conn complete))))

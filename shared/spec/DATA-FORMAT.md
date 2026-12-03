@@ -201,3 +201,7 @@ legacy-client rejection, transactional migration, and both host adapters
 have executable evidence. Never allow an older writer to silently downgrade
 or discard new planning metadata. Future sync needs its own stable identity
 and operation protocol rather than copying active WAL files.
+
+### Staged candidate implementation
+
+`planning-store.rkt` implements an explicit, transactional v5-to-v6 migration for an isolated candidate connection. The new task_plans and daily_focus tables are additive; legacy rows remain intact at migration. Existing dates project to deadlines, completion date stays NULL. Invalid dates reject the entire transaction. The candidate setter updates the legacy deadline projection atomically and clears a legacy reminder time when the deadline is removed. The normal v5 opener now rejects newer schema versions before journal/schema writes. The already-published v0.1.0 client does not have this guard; never point it at a v6 candidate. No in-place upgrade, backup v2, recurrence transaction, project hierarchy or production cutover is enabled yet. Foreign-key enforcement and all mutation paths must be integrated before enabling v6; candidate tables are not exposed to the current CLI or UI.

@@ -196,3 +196,7 @@ Today offers optional three-task focus, actual completion count and a read-only 
 ### Planning core handoff (2026-12-03)
 
 Starting SHA 67dea3cad5393bc723b7c3ca3a201456a98f8007; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Freeze the core design scope while the host-neutral Racket planning rules are implemented. Prototype remains a reference, not production logic. Visual comparison and tlai-product remain unavailable; do not close the visual gate. No database version change yet.
+
+### Persistence preparation
+
+Start 84f1c36d3e471d9e8801261fac1fb964c6a8c306. Family policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Prior head 12/12 checks passed. Isolated candidate migration and newer-version rejection added; v5 runtime unchanged for supported DBs. Visual gate still open.
