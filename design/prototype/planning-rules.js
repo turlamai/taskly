@@ -1,0 +1,50 @@
+/* Pure fixture rules; production rules belong in Racket. */
+(function(root){
+'use strict';
+const civil=s=>new Date(s+'T00:00:00Z');
+const fmt=d=>d.toISOString().slice(0,10);
+const addDays=(s,n)=>{const d=civil(s);d.setUTCDate(d.getUTCDate()+n);return fmt(d);};
+function belongs(t,v,today){
+ if(v==='logbook')return t.done;
+ if(v.startsWith('project:'))return t.project===Number(v.slice(8));
+ if(v==='inbox')return t.schedule==='inbox';
+ if(v==='someday')return t.schedule==='someday';
+ if(t.schedule==='inbox'||t.schedule==='someday')return false;
+ if(v==='today')return Boolean((t.deadline&&t.deadline<=today)||(t.schedule==='dated'&&t.start&&t.start<=today));
+ if(v==='upcoming')return Boolean((t.start&&t.start>today)||(t.deadline&&t.deadline>today));
+ return v==='anytime'&&t.schedule==='anytime';
+}
+function futureDate(t,today){return [t.start,t.deadline].filter(d=>d&&d>today).sort()[0]||'';}
+function advance(date,repeat,anchor){
+ if(repeat==='daily'||repeat==='weekly')return addDays(date,repeat==='daily'?1:7);
+ if(repeat!=='monthly')throw Error('unsupported recurrence');
+ const d=civil(date);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);
+ const end=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
+ d.setUTCDate(Math.min(anchor,end));return fmt(d);
+}
+function validate(t){
+ if(!t.title.trim()||Array.from(t.title).length>1000)return '请输入 1–1000 字符的任务标题。';
+ if(t.schedule==='dated'&&!t.start)return '指定日期需要开始日期。';
+ if(t.start&&t.deadline&&t.start>t.deadline)return '截止日期不能早于开始日期。';
+ if(['inbox','someday'].includes(t.schedule)&&(t.deadline||t.repeat))return '请先安排任务，再设置截止日期或重复。';
+ if(t.repeat&&!t.start)return '重复任务需要开始日期。';
+ return '';
+}
+function complete(data,id,today){
+ const t=data.tasks.find(x=>x.id===id);if(!t)return 'missing';
+ if(t.done&&t.successor)return 'locked';
+ if(t.done){t.done=false;t.completedAt='';return 'restored';}
+ if(t.repeat&&t.start&&!t.successor){
+  const anchor=t.repeatAnchor||Number(t.start.slice(8,10));
+  let next=advance(t.start,t.repeat,anchor);
+  while(next<=today)next=advance(next,t.repeat,anchor);
+  const gap=t.deadline?Math.round((civil(t.deadline)-civil(t.start))/86400000):0;
+  const id=data.next++;
+  data.tasks.push({...t,id,done:false,completedAt:'',start:next,deadline:t.deadline?addDays(next,gap):'',successor:null,repeatAnchor:anchor});
+  t.successor=id;t.repeatAnchor=anchor;
+ }
+ t.done=true;t.completedAt=today;return 'completed';
+}
+const api={belongs,futureDate,advance,validate,complete};
+if(typeof module==='object'&&module.exports)module.exports=api;else root.PlanningRules=api;
+})(globalThis);

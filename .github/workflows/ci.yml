@@ -65,6 +65,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Planning prototype rules
+        run: node --test design/prototype/planning-rules.test.cjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend
