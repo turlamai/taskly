@@ -15,13 +15,13 @@
 
 Resolution order for the active DB: `--db` argument → config `last-db-path`
 → `~/.taskly/tasks.db`. Keeping everything under one folder is deliberate:
-users sync `.taskly/` (or any folder holding their `.db`) via iCloud /
-OneDrive / Dropbox.
+users may choose the folder. A live WAL database is not a supported
+multi-device synchronization mechanism; use a closed, checkpointed backup
+for file transfer.
 
 ## 2. Pragmas
 
-- `PRAGMA journal_mode = WAL;` on every connect (persistent once set; much
-  safer when the file lives in a cloud-synced folder).
+- `PRAGMA journal_mode = WAL;` on every connect (persistent once set; for local crash recovery; not a cross-device sync protocol).
 - `PRAGMA user_version` is written **outside** any transaction (a no-op
   inside one).
 
@@ -183,3 +183,21 @@ list in the same file). Any violation rejects the whole file — no partial
 restore, current data untouched. Restore drops the current database's
 lists and tasks first; the default list is **not** re-seeded (the backup's
 lists are authoritative).
+
+
+## 10. Planning migration proposal (#169; v5 remains current)
+
+The new host-neutral planning rules live in `racket/taskly/planning.rkt`.
+The compatibility projection maps a v5 task to Anytime with no start date,
+its existing due_date as deadline (or absent), no recurrence and no invented
+completion date. Existing due_time and all old fields remain untouched;
+legacy reminders/CLI preserve their existing due semantics. Existing lists
+remain identifiable as projects, no forced area assignment. Invalid legacy
+civil dates must be reported, not silently rewritten. A migrated completed
+task with unknown completion time is excluded from date-specific review
+but remains in the logbook. This is a proposed migration mapping, not a
+schema upgrade: do not bump user_version until backup compatibility,
+legacy-client rejection, transactional migration, and both host adapters
+have executable evidence. Never allow an older writer to silently downgrade
+or discard new planning metadata. Future sync needs its own stable identity
+and operation protocol rather than copying active WAL files.

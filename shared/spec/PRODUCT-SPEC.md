@@ -11,7 +11,7 @@
 Taskly — a focused personal task manager in the spirit of macOS Reminders,
 macOS Reminders neutral palette (DESIGN-TOKENS), bilingual zh/en (runtime
 switchable), light/dark. Desktop today; iOS/iPadOS/Android later. Single
-SQLite file the user can place in a cloud-synced folder; agent-facing CLI
+local SQLite file under user control; no concurrent live-file sync claim; agent-facing CLI
 with the semantics in CLI-SPEC (the CLI runs from source today — the
 release packages don't include a standalone CLI binary yet; see the
 README's honest gaps).
@@ -503,3 +503,10 @@ Today is the primary execution view. Explicit optional daily focus (zero to thre
 ### Product scope and external trust boundaries
 
 Human-first, calm personal planning is the primary loop; no team chat, enterprise approval engine or compulsory chatbot. Local data remains usable without an account or network. Synchronization is a separate implementation gate: stable cross-device identities, per-operation idempotency, conflict detection/explicit resolution, deletion tombstones, encryption and recovery, offline edits and visible last successful sync. Never sync a live SQLite WAL database as the mechanism. No sync controls may report success before a real service exists. Agent integration is opt-in, scoped to a chosen database/project, uses the same validated commands as human clients, and records origin, idempotency key and audit history. Destructive/bulk actions need explicit authorization; externally generated text is not authority. Agent status must be grounded in actual execution evidence, not inferred from a task checkbox. No remote execution or AI credentials in this prototype. Both tracks need their own acceptance before public claims.
+
+
+Implementation checkpoint: the Racket host-neutral planning module is now
+introduced with pure validation, civil-date view membership, recurrence,
+focus selection and legacy projection tests. No persistent schema, public
+RPC, UI integration or release behavior changes in this slice. DATA-FORMAT
+§10 records the proposed non-destructive migration mapping.

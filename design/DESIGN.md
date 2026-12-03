@@ -191,3 +191,8 @@ Starting SHA: 38f80856ce764b1c4b53a31225c973d29d21a634. Family policy source blo
 ### Daily-loop polish (owner approved, 2026-12-03)
 
 Today offers optional three-task focus, actual completion count and a read-only review with task-detail entry points. Overdue tasks always lead. No automatic schedule mutation during review. The product scope and sync/Agent trust boundaries are in PRODUCT-SPEC §13; neither is a simulated working service. Starting SHA ffefd85a96bebd765e16a299a3f9afd5aaa374d3; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Visual gate and tlai-product skill remain unverified.
+
+
+### Planning core handoff (2026-12-03)
+
+Starting SHA 67dea3cad5393bc723b7c3ca3a201456a98f8007; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Freeze the core design scope while the host-neutral Racket planning rules are implemented. Prototype remains a reference, not production logic. Visual comparison and tlai-product remain unavailable; do not close the visual gate. No database version change yet.
