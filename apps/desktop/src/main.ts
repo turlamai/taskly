@@ -863,6 +863,11 @@ function bind(): void {
 
 /* ---- boot ---- */
 async function main(): Promise<void> {
+  if (window.location.hash === "#planning") {
+    const { bootPlanning } = await import("./planning");
+    await bootPlanning();
+    return;
+  }
   // The hotkey popup is the same page on a second window (#capture).
   if (window.location.hash === '#capture') {
     await bootCapture();

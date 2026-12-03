@@ -1,0 +1,145 @@
+// Candidate-only workspace. Real Racket state, no local demo fallback.
+import { planningCandidate as api, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import '../../../design/prototype/planning.css';
+
+const labels = {
+  inbox:['收件箱','Inbox'], today:['今天','Today'], upcoming:['计划中','Upcoming'],
+  anytime:['随时','Anytime'], someday:['某天','Someday'], logbook:['已完成','Logbook'],
+  all:['全部','All'], project:['项目','Project'],
+} as const;
+const zh = navigator.language.toLowerCase().startsWith('zh');
+const tr = (a:string,b:string) => zh?a:b;
+const label = (v:PlanningView) => labels[v][zh?0:1];
+const el = <K extends keyof HTMLElementTagNameMap>(tag:K, text?:string, cls?:string):HTMLElementTagNameMap[K] => {
+  const x=document.createElement(tag); if(text!==undefined)x.textContent=text; if(cls)x.className=cls; return x;
+};
+const day = () => {const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+const planFor=(view:PlanningView):Plan=>({schedule:view==='today'?'dated':view==='project'?'anytime':'inbox',start:view==='today'?day():null,deadline:null,recurrence:'none',anchor:null});
+const button=(text:string, action:()=>void, cls?:string)=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',action);return b;};
+const input=(type:string,value:string)=>{const x=el('input');x.type=type;x.value=value;return x;};
+const field=(name:string,x:HTMLElement)=>{const l=el('label',name);l.append(x);return l;};
+
+export async function bootPlanning():Promise<void>{
+  document.body.className='planning';
+  document.body.replaceChildren();
+  const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
+  try {if(!(await api.status()).enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}}
+  catch(e){unavailable(String(e));return;}
+  const shell=el('main',undefined,'planning-shell'),nav=el('aside'),workspace=el('section',undefined,'workspace');
+  nav.id='nav';nav.setAttribute('aria-label',tr('任务导航','Task navigation'));
+  workspace.setAttribute('aria-labelledby','heading');
+  const heading=el('h1');heading.id='heading';
+  const summary=el('p');summary.id='summary';
+  const views=el('div'),projects=el('div'),mobile=el('nav',undefined,'compact-nav');
+  const quick=el('form',undefined,'quick-form'),capture=input('text','');
+  capture.placeholder=tr('＋ 添加任务…','＋ Add task…');capture.required=true;capture.maxLength=1000;capture.setAttribute('aria-label',tr('快速添加任务','Quick add'));
+  const add=el('button',tr('添加','Add'));add.type='submit';quick.append(capture,add);
+  const daily=el('section');daily.id='daily';
+  const tasks=el('div'),error=el('p');error.setAttribute('role','alert');error.hidden=true;
+  const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
+  const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
+  nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
+  workspace.append(heading,summary,quick,daily,tasks,error,status);
+  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review);
+  let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false;
+  function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
+  async function refresh(){state=await api.snapshot(day(),view,project);render();}
+  async function run(action:()=>Promise<void>){
+    if(busy)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
+    try{await action();}catch(e){message(e);}
+    finally{busy=false;shell.removeAttribute('aria-busy');}
+  }
+  const selectView=(next:PlanningView,id:number|null=null)=>void run(async()=>{
+    const previous=view,old=project;view=next;project=id;
+    try{await refresh();}catch(e){view=previous;project=old;throw e;}
+  });
+  function navButton(v:PlanningView,id:number|null=null,name=label(v)){
+    const b=button(name,()=>selectView(v,id),'nav-button');
+    if(view===v&&project===id)b.setAttribute('aria-current','page');
+    return b;
+  }
+  function render(){
+    if(!state)return;
+    const snap=state;
+    views.replaceChildren(...(['inbox','today','upcoming','anytime','someday','logbook','all'] as PlanningView[]).map(v=>navButton(v)));
+    projects.replaceChildren();
+    const areas=new Map<string,typeof snap.projects>();
+    for(const p of snap.projects){const a=p.area??tr('未分组','Ungrouped');areas.set(a,[...(areas.get(a)??[]),p]);}
+    for(const [a,ps] of areas){projects.append(el('div',a,'area-name'));for(const p of ps)projects.append(navButton('project',p.id,p.name));}
+    mobile.replaceChildren(...(['inbox','today','upcoming','all'] as PlanningView[]).map(v=>navButton(v)));
+    heading.textContent=view==='project'?snap.projects.find(p=>p.id===project)?.name??label(view):label(view);
+    summary.textContent=tr('任务 ','Tasks: ')+snap.tasks.length;
+    daily.hidden=view!=='today';
+    daily.replaceChildren(el('strong',snap.day),el('p',tr('今日完成 ','Completed today: ')+snap.review.completed.length+' · '+tr('重点 ','Focus: ')+snap.focus.length+'/3'),
+      button(tr('回顾今天','Review today'),()=>void run(openReview)));
+    tasks.replaceChildren();
+    const groups=new Map<string,PlanningRow[]>();
+    for(const t of snap.tasks){
+      const group=view==='today'?(t.plan.deadline&&t.plan.deadline<snap.day?tr('已逾期','Overdue'):snap.focus.includes(t.id)?tr('今日重点','Focus'):tr('其他安排','Other tasks')):label(view);
+      groups.set(group,[...(groups.get(group)??[]),t]);
+    }
+    const order=view==='today'?[tr('已逾期','Overdue'),tr('今日重点','Focus'),tr('其他安排','Other tasks')]:[label(view)];
+    for(const name of order){
+      const rows=groups.get(name);if(!rows?.length)continue;
+      const section=el('section',undefined,'task-section');section.append(el('h2',name));
+      for(const t of rows){
+        const row=el('div',undefined,'task-line'+(t.completed?' done':''));
+        const check=button(t.completed?'✓':'○',()=>void run(async()=>{
+          if(t.completed){const result=await api.reopen(t.id);if(result.status==='locked')throw new Error(tr('重复记录不可恢复。','Recurring history cannot be reopened.'));}
+          else await api.complete(t.id,day());
+          await refresh();
+        }),'check-task');
+        check.setAttribute('role','checkbox');check.setAttribute('aria-checked',String(t.completed));check.setAttribute('aria-label',t.title);
+        const open=button('',()=>void run(async()=>showDetail(await api.detail(t.id))),'task-open');
+        open.append(el('span',t.title,'task-name'),el('span',[t.plan.start,t.plan.deadline,t.plan.recurrence!=='none'?t.plan.recurrence:null].filter(Boolean).join(' · '),'meta-text'));
+        row.append(check,open);
+        if(view==='today'&&!t.completed){const focused=snap.focus.includes(t.id);const star=button(focused?'★':'☆',()=>void run(async()=>{
+          const result=await api.focus(t.id,day());await refresh();if(result.status==='full')throw new Error(tr('最多三项今日重点。','Choose at most three focus tasks.'));
+        }),'focus-toggle');star.setAttribute('aria-pressed',String(focused));star.setAttribute('aria-label',tr('今日重点：','Focus: ')+t.title);row.append(star);}
+        section.append(row);
+      }
+      tasks.append(section);
+    }
+    if(!snap.tasks.length)tasks.append(el('p',tr('暂无任务','No tasks'),'meta-text'));
+  }
+  quick.addEventListener('submit',e=>{e.preventDefault();const title=capture.value.trim();if(!title)return;void run(async()=>{
+    await api.create(title,planFor(view),view==='project'?project:null);capture.value='';await refresh();status.textContent=tr('任务已添加','Task added');capture.focus();
+  });});
+  function showDetail(t:PlanningDetail){
+    detail.replaceChildren();const form=el('form');const title=input('text',t.title);title.required=true;title.maxLength=1000;
+    const notes=el('textarea');notes.value=t.notes??'';
+    const schedule=el('select');for(const v of ['inbox','anytime','someday','dated'] as const){const o=el('option',v==='dated'?tr('指定日期','Scheduled'):label(v));o.value=v;schedule.append(o);}schedule.value=t.plan.schedule;
+    const start=input('date',t.plan.start??''),deadline=input('date',t.plan.deadline??'');
+    const repeat=el('select');for(const v of ['none','daily','weekly','monthly']){const o=el('option',v);o.value=v;repeat.append(o);}repeat.value=t.plan.recurrence;
+    const projectInput=el('select');const none=el('option',tr('无项目','No project'));none.value='';projectInput.append(none);
+    for(const p of state?.projects??[]){const o=el('option',p.name);o.value=String(p.id);projectInput.append(o);}projectInput.value=t.project===null?'':String(t.project);
+    const formError=el('p');formError.setAttribute('role','alert');formError.hidden=true;
+    const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});
+    const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
+    const footer=el('footer');footer.append(cancel,save);
+    form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),formError,footer);
+    form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;void run(async()=>{
+      formError.hidden=true;save.disabled=true;cancel.disabled=true;
+      try{
+        const p:Plan={schedule:schedule.value as Plan['schedule'],start:schedule.value==='dated'?start.value||null:null,deadline:deadline.value||null,recurrence:repeat.value as Plan['recurrence'],anchor:null};
+        if(p.recurrence==='monthly'&&p.start)p.anchor=t.plan.start===p.start&&t.plan.recurrence==='monthly'?t.plan.anchor:Number(p.start.slice(8,10));
+        const draft:DetailDraft={title:title.value,notes:notes.value||null,project:projectInput.value?Number(projectInput.value):null,plan:p,priority:t.priority,tags:t.tags,subtasks:t.subtasks,url:t.url,dueTime:p.deadline?t.dueTime:null};
+        await api.save(t.id,draft);detail.close();await refresh();status.textContent=tr('已保存','Saved');
+      }catch(e){formError.textContent=e instanceof Error?e.message:String(e);formError.hidden=false;}
+      finally{save.disabled=false;cancel.disabled=false;}
+    });});
+    detail.append(form);detail.showModal();title.focus();
+  }
+  detail.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  async function openReview(){
+    const snap=await api.snapshot(day(),'all');review.replaceChildren(el('h2',tr('回顾今天','Review today')));
+    const map=new Map(snap.tasks.map(t=>[t.id,t]));
+    for(const [name,ids] of [[tr('今天完成','Completed today'),snap.review.completed],[tr('尚未完成','Remaining'),snap.review.remaining],[tr('收件箱','Inbox'),snap.review.inbox]] as const){
+      review.append(el('h3',name+' · '+ids.length));for(const id of ids){const t=map.get(id);if(t)review.append(button(t.title,()=>void run(async()=>{review.close();showDetail(await api.detail(id));}),'review-task'));}
+    }
+    review.append(button(tr('完成','Done'),()=>review.close()));review.showModal();
+  }
+  await run(refresh);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open)void run(refresh);});
+}

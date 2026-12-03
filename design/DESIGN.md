@@ -220,3 +220,7 @@ Start 73d7de9991f7b04bc19e81c408ac0b0f468afc9b; 12/12 prior checks successful. P
 ### Candidate detail/DTO checkpoint
 
 Start 3b6a027bfe09fda9e133159e6e4a84b2241fcfb9; prior session CI queued. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added atomic complete detail editing, explicit JSON DTO boundary and regression tests. No registered RPC, UI change or production migration. Visual gate remains open.
+
+### Real candidate workspace
+
+Starting SHA e8682971baaa545d0e94e43eb5f103a90b0fa9fc; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. The #planning boot path is a development-only Glaze workspace, importing the existing planning prototype CSS and using real candidate RPC calls (no fixture fallback). Includes capture, all planning views, project navigation, task completion/reopen, focus, review and basic atomic detail edit preserving hidden detail fields. Existing default boot and #capture/#e2e remain unchanged. No project mutation, delete/undo UI, manual order, search or full detail controls in this first slice; no production V6 activation. Family tlai-product skill and real-window visual acceptance remain unverified. New route/previous CI queued at start.
