@@ -216,3 +216,7 @@ Start d1beb65862cbab222bd0c8165de92ec2a062048c; prior CI still queued. Policy bl
 ### Application session checkpoint
 
 Start 73d7de9991f7b04bc19e81c408ac0b0f468afc9b; 12/12 prior checks successful. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Candidate session serializes commands and tests concurrent repeated completion, persistence, backup round trip and closed-session rejection. No transport or production migration enabled. Visual gate remains open.
+
+### Candidate detail/DTO checkpoint
+
+Start 3b6a027bfe09fda9e133159e6e4a84b2241fcfb9; prior session CI queued. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added atomic complete detail editing, explicit JSON DTO boundary and regression tests. No registered RPC, UI change or production migration. Visual gate remains open.

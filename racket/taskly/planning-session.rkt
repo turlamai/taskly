@@ -3,14 +3,16 @@
 ;; The session owns the connection and serializes every request.
 (require db json racket/file racket/path racket/list
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
-         "errors.rkt" "clock.rkt")
+         "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt")
 (provide open-planning-session close-planning-session!
          planning-command! planning-snapshot
-         (struct-out planning-row) (struct-out planning-state))
+         (struct-out planning-row) (struct-out planning-state)
+         (struct-out planning-detail) planning-task-detail)
 
 (struct session (conn lock closed?) #:mutable)
 (struct planning-row (id project title completed plan completed-on) #:transparent)
 (struct planning-state (day tasks projects focus review) #:transparent)
+(struct planning-detail (id project title notes priority tags subtasks url due-time created-at completed plan completed-on) #:transparent)
 (define (fail message) (raise-taskly 'validation 2 message))
 (define (opt v) (if (sql-null? v) #f v))
 (define (open-planning-session path)
@@ -75,6 +77,7 @@
          (unless (= (length args) 3) (fail "Expected title, plan and project."))
          (candidate-create-task! conn (car args) (cadr args) #:project (caddr args))]
         [(set-plan) (apply candidate-set-plan! conn args)]
+        [(save-detail) (apply save-detail! conn args)]
         [(move-task) (apply candidate-move-task! conn args)]
         [(delete-task) (apply candidate-delete-task! conn args)]
         [(complete) (apply candidate-complete! conn args)]
@@ -99,3 +102,54 @@
          (candidate-restore-v2! conn
            (if (equal? (hash-ref p 'version #f) 1) (legacy-backup->v2 p) p))]
         [else (fail "Unknown planning command.")]))))
+
+;; All editable fields commit together. Completion, creation timestamp and
+;; successor linkage are server-owned; clients cannot overwrite them.
+(define (decode-list raw)
+  (if (sql-null? raw) '() (string->jsexpr raw)))
+(define (detail conn id)
+  (define row
+    (query-maybe-row conn "SELECT t.id,t.list_id,t.text,t.notes,t.priority,t.tags,t.subtasks,t.url,t.due_time,t.created_at,t.completed,p.completed_on FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.id=?" id))
+  (unless row (fail "Task not found."))
+  (planning-detail id (opt (vector-ref row 1)) (vector-ref row 2)
+                   (opt (vector-ref row 3)) (or (opt (vector-ref row 4)) 0)
+                   (decode-list (vector-ref row 5))
+                   (for/list ([x (in-list (decode-list (vector-ref row 6)))])
+                     (subtask (hash-ref x 'text) (hash-ref x 'done)))
+                   (opt (vector-ref row 7)) (opt (vector-ref row 8))
+                   (vector-ref row 9) (= 1 (vector-ref row 10))
+                   (candidate-plan conn id) (opt (vector-ref row 11))))
+(define (planning-task-detail s id)
+  (with-session s (lambda (conn) (detail conn id))))
+(define (sql-opt v) (if v v sql-null))
+(define (save-detail! conn id title project plan notes priority tags subtasks url time)
+  (define text (validate-task-text! title))
+  (validate-plan! plan)
+  (validate-task-priority! priority)
+  (define clean-tags (validate-task-tags! tags))
+  (define clean-subs (validate-task-subtasks! subtasks))
+  (define clean-url (validate-task-url! url))
+  (unless (or (not notes) (string? notes)) (fail "Notes must be text."))
+  (unless (or (not time)
+              (and (task-plan-deadline plan) (string? time)
+                   (regexp-match? #px"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" time)))
+    (fail "A reminder time requires a deadline and valid HH:mm."))
+  (unless (or (not project) (exact-positive-integer? project))
+    (fail "Invalid project ID."))
+  (call-with-transaction conn
+    (lambda ()
+      (detail conn id)
+      (when (and project (not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" project)))
+        (fail "Project not found."))
+      (query-exec conn "UPDATE tasks SET text=?,list_id=?,due_date=?,due_time=?,notes=?,priority=?,tags=?,subtasks=?,url=? WHERE id=?"
+                  text (sql-opt project) (sql-opt (task-plan-deadline plan))
+                  (sql-opt time) (sql-opt notes) priority
+                  (jsexpr->string clean-tags)
+                  (jsexpr->string (for/list ([x (in-list clean-subs)])
+                                    (hasheq 'text (subtask-text x) 'done (subtask-done x))))
+                  (sql-opt clean-url) id)
+      (query-exec conn "UPDATE task_plans SET schedule=?,start_date=?,deadline=?,recurrence=?,anchor=? WHERE task_id=?"
+                  (symbol->string (task-plan-schedule plan))
+                  (sql-opt (task-plan-start plan)) (sql-opt (task-plan-deadline plan))
+                  (symbol->string (task-plan-recurrence plan)) (sql-opt (task-plan-anchor plan)) id)
+      (detail conn id))))

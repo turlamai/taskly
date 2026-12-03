@@ -217,3 +217,7 @@ Candidate CRUD adds areas and project_areas, with existing lists unassigned by d
 ### Candidate application session
 
 `planning-session.rkt` owns an existing explicitly prepared V6 candidate connection, rejects missing paths and V5, enables foreign-key enforcement and validates the logical backup before accepting commands. It serializes calls under a per-session semaphore, exposes typed planning rows/state and a closed command vocabulary, and rejects access after close. The snapshot currently exposes identity, title, project, plan and completion state; full detail fields, typed transport DTOs, file-level backup UX and production database cutover remain pending. The session is not an RPC endpoint and is not exposed to untrusted clients. Restore must be authorized by the host before dispatch. Candidate connection ownership is single-session; cross-process concurrent writers are not supported.
+
+### Candidate detail and DTO boundary
+
+The application session now reads complete task details and saves the title, project, plan, notes, priority, tags, subtasks, URL and deadline-associated reminder time in one transaction. Completion, creation date and successor metadata remain server-owned. `planning-wire.rkt` defines explicit camelCase JSON objects, null optional fields and strict editable-field allowlists. It exposes snapshot/detail encoding and validated detail save, not a registered RPC or a generated client. Both adapters still require integration. Existing v5 RPC and runtime are untouched.
