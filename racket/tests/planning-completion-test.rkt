@@ -28,7 +28,7 @@
       (check-equal? (candidate-complete! conn 1 day) successor)
       (check-equal? (query-value conn "SELECT count(*) FROM tasks") 6)
       (check-equal? (candidate-plan conn successor) (task-plan 'dated "2026-12-10" "2026-12-10" 'weekly #f))
-      (check-equal? (string->jsexpr (query-value conn "SELECT subtasks FROM tasks WHERE id=?" successor)) (list (hash 'done #f 'text "check")))
+      (check-equal? (string->jsexpr (query-value conn "SELECT subtasks FROM tasks WHERE id=?" successor)) (list (hasheq 'done #f 'text "check")))
       (check-eq? (candidate-reopen! conn 1) 'locked)
       (check-false (candidate-complete! conn 2 day))
       (check-false (candidate-complete! conn 2 day))

@@ -1,10 +1,13 @@
 #lang racket/base
 ;; Staged v6 migration on an isolated candidate connection only.
 ;; Never called by the v5 open path. The caller owns backup and cutover.
-(require db racket/match json "planning.rkt" "errors.rkt" "clock.rkt")
+(require db racket/match json "planning.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt")
 (provide migrate-planning-candidate! candidate-plan candidate-set-plan!
          candidate-complete! candidate-reopen! candidate-focus candidate-toggle-focus!
-         candidate-review (struct-out planning-review))
+         candidate-review (struct-out planning-review)
+         candidate-create-task! candidate-delete-task! candidate-move-task!
+         candidate-create-project! candidate-update-project! candidate-delete-project!
+         candidate-projects (struct-out planning-project))
 
 (define (fail message) (raise-taskly 'database 4 message))
 (define (nullable value) (if value value sql-null))
@@ -19,7 +22,10 @@
    (lambda ()
      (define version (query-value conn "PRAGMA user_version"))
      (cond
-       [(= version 6) (void)]
+       [(= version 6)
+        ;; Unreleased candidate checkpoints may predate the area tables.
+        (query-exec conn "CREATE TABLE IF NOT EXISTS areas (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+        (query-exec conn "CREATE TABLE IF NOT EXISTS project_areas (project_id INTEGER PRIMARY KEY REFERENCES lists(id) ON DELETE CASCADE, area_id INTEGER NOT NULL REFERENCES areas(id))")]
        [(= version 5)
         ;; Validate all legacy dates before writing anything. No guessed
         ;; dates, completion timestamps or start dates.
@@ -30,6 +36,8 @@
         (query-exec conn "CREATE TABLE task_plans (task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, schedule TEXT NOT NULL CHECK(schedule IN ('inbox','anytime','someday','dated')), start_date TEXT, deadline TEXT, recurrence TEXT NOT NULL CHECK(recurrence IN ('none','daily','weekly','monthly')), anchor INTEGER, completed_on TEXT, successor_id INTEGER)")
         (query-exec conn "INSERT INTO task_plans(task_id,schedule,deadline,recurrence) SELECT id,'anytime',due_date,'none' FROM tasks")
         (query-exec conn "CREATE TABLE daily_focus (day TEXT NOT NULL, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 3), task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, PRIMARY KEY(day,slot), UNIQUE(day,task_id))")
+        (query-exec conn "CREATE TABLE areas (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+        (query-exec conn "CREATE TABLE project_areas (project_id INTEGER PRIMARY KEY REFERENCES lists(id) ON DELETE CASCADE, area_id INTEGER NOT NULL REFERENCES areas(id))")
         ;; SQLite user_version participates in the transaction. A failed
         ;; migration must leave schema and version at v5 together.
         (query-exec conn "PRAGMA user_version = 6")]
@@ -165,3 +173,108 @@
    (query-list conn "SELECT t.id FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.completed=1 AND p.completed_on=? ORDER BY t.id" day)
    (filter (lambda (id) (plan-in-view? (candidate-plan conn id) 'today day)) ids)
    (filter (lambda (id) (plan-in-view? (candidate-plan conn id) 'inbox day)) ids)))
+
+;; Candidate CRUD. Use this boundary exclusively; never mix v5 mutation
+;; helpers with a v6 connection. NULL list_id means unassigned.
+(define (check-project conn project)
+  (when (and project
+             (not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" project)))
+    (fail "Project not found.")))
+
+(define (candidate-create-task! conn title plan #:project [project #f])
+  (define text (validate-task-text! title))
+  (validate-plan! plan)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (check-project conn project)
+     (query-exec conn "INSERT INTO tasks(list_id,text,due_date,completed,created_at) VALUES(?,?,?,0,?)"
+                 (nullable project) text (nullable (task-plan-deadline plan)) (local-timestamp))
+     (define id (query-value conn "SELECT last_insert_rowid()"))
+     (query-exec conn "INSERT INTO task_plans(task_id,schedule,start_date,deadline,recurrence,anchor) VALUES(?,?,?,?,?,?)"
+                 id (symbol->string (task-plan-schedule plan)) (nullable (task-plan-start plan))
+                 (nullable (task-plan-deadline plan)) (symbol->string (task-plan-recurrence plan))
+                 (nullable (task-plan-anchor plan)))
+     id)))
+
+(define (candidate-move-task! conn id project)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (task-state conn id)
+     (check-project conn project)
+     (query-exec conn "UPDATE tasks SET list_id=? WHERE id=?" (nullable project) id)
+     (void))))
+
+(define (candidate-delete-task! conn id)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (cond
+       [(not (candidate-plan conn id)) #f]
+       [else
+        ;; Keep predecessor successor IDs as historical tombstones: replay
+        ;; must never recreate an explicitly deleted successor.
+        (query-exec conn "DELETE FROM daily_focus WHERE task_id=?" id)
+        (query-exec conn "DELETE FROM task_plans WHERE task_id=?" id)
+        (query-exec conn "DELETE FROM tasks WHERE id=?" id)
+        #t]))))
+
+(struct planning-project (id name icon color area) #:transparent)
+(define (candidate-projects conn)
+  (require-v6 conn)
+  (for/list ([row (in-list (query-rows conn "SELECT l.id,l.name,l.icon,l.color,a.name FROM lists l LEFT JOIN project_areas p ON p.project_id=l.id LEFT JOIN areas a ON a.id=p.area_id ORDER BY l.id"))])
+    (match row [(vector id name icon color area)
+                (planning-project id name (value-or-false icon) (value-or-false color) (value-or-false area))])))
+
+(define (area-id! conn area)
+  (and area
+       (let ([name (validate-list-name! area)])
+         (query-exec conn "INSERT OR IGNORE INTO areas(name) VALUES(?)" name)
+         (query-value conn "SELECT id FROM areas WHERE name=?" name))))
+(define (check-project-name conn name area-id exclude)
+  (when (query-maybe-value conn "SELECT l.id FROM lists l LEFT JOIN project_areas p ON p.project_id=l.id WHERE l.name=? AND p.area_id IS ? AND l.id<>? LIMIT 1"
+                           name (nullable area-id) exclude)
+    (fail "A project with this name already exists in the area.")))
+(define (assign-area! conn id area-id)
+  (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
+  (when area-id
+    (query-exec conn "INSERT INTO project_areas(project_id,area_id) VALUES(?,?)" id area-id)))
+(define (candidate-create-project! conn name #:area [area #f])
+  (define clean (validate-list-name! name))
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (define aid (area-id! conn area))
+     (check-project-name conn clean aid 0)
+     (query-exec conn "INSERT INTO lists(name,icon,color,created_at) VALUES(?,?,?,?)"
+                 clean default-list-icon default-list-color (local-timestamp))
+     (define id (query-value conn "SELECT last_insert_rowid()"))
+     (assign-area! conn id aid)
+     id)))
+(define (candidate-update-project! conn id name #:area [area #f])
+  (define clean (validate-list-name! name))
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (check-project conn id)
+     (define aid (area-id! conn area))
+     (check-project-name conn clean aid id)
+     (query-exec conn "UPDATE lists SET name=? WHERE id=?" clean id)
+     (assign-area! conn id aid)
+     (void))))
+(define (candidate-delete-project! conn id)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (check-project conn id)
+     (query-exec conn "UPDATE tasks SET list_id=NULL WHERE list_id=?" id)
+     (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
+     (query-exec conn "DELETE FROM lists WHERE id=?" id)
+     (void))))
