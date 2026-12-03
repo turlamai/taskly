@@ -66,3 +66,12 @@ body.planning { display:block; padding:0; background:var(--bg); color:var(--ink)
 .planning .reorder button {min-width:44px;padding:8px; text-align:center;}
 .planning #projectError {color:var(--danger);}
 @media(max-width:420px){.planning .reorder{flex-direction:column;gap:0;}.planning .header-actions{justify-content:flex-end;}}
+
+.planning #daily {border-bottom:1px solid var(--divider);padding:4px 0 12px;}
+.planning .daily-head {display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.planning #dailyProgress,.planning #focusHint {font-size:13px;color:var(--ink2);}
+.planning .focus-toggle {flex:none;width:44px;text-align:center;font-size:22px;color:var(--ink2);}
+.planning .focus-toggle[aria-pressed=true] {color:var(--accent-text);}
+.planning #reviewBody section {padding:12px 0;border-bottom:1px solid var(--divider);}
+.planning #reviewBody h3 {font-size:14px;color:var(--ink2);}
+.planning .review-task {display:block;width:100%;overflow-wrap:anywhere;}

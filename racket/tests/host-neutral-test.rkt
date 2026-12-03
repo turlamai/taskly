@@ -18,7 +18,9 @@
      (define completed (set_completed (Task-id added) #t))
      (check-true (Task-completed completed))
      (close_database)
-     (define reopened (open_database (path->string (build-path root "taskly.sqlite"))))
+     (open_database (path->string (build-path root "taskly.sqlite")))
+     ;; Default open snapshot excludes completed tasks; query the completed view explicitly.
+     (define reopened (load_snapshot "completed" (void) #t))
      (check-equal? (length (Snapshot-tasks reopened)) 1)
      (check-true (Task-completed (car (Snapshot-tasks reopened))))
      (close_database)))

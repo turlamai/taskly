@@ -59,6 +59,23 @@ function removeProject(data,id){
  for(const t of data.tasks)if(t.project===id)t.project=0;
  return true;
 }
-const api={belongs,futureDate,advance,validate,complete,move,removeProject};
+// Focus is an explicit daily choice, not priority or a deadline.
+function focusIds(data,today){
+ return (data.focus?.[today]||[]).filter(id=>data.tasks.some(t=>t.id===id&&belongs(t,'today',today)));
+}
+function toggleFocus(data,id,today){
+ const ids=focusIds(data,today);
+ if(ids.includes(id)){data.focus={...data.focus,[today]:ids.filter(x=>x!==id)};return 'removed';}
+ const task=data.tasks.find(t=>t.id===id);
+ if(!task||task.done||!belongs(task,'today',today))return 'ineligible';
+ if(ids.length>=3)return 'full';
+ data.focus={...data.focus,[today]:[...ids,id]};return 'added';
+}
+function review(data,today){
+ return {completed:data.tasks.filter(t=>t.done&&t.completedAt===today),
+  remaining:data.tasks.filter(t=>!t.done&&belongs(t,'today',today)),
+  inbox:data.tasks.filter(t=>!t.done&&t.schedule==='inbox')};
+}
+const api={belongs,futureDate,advance,validate,complete,move,removeProject,focusIds,toggleFocus,review};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.PlanningRules=api;
 })(globalThis);
