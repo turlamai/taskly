@@ -179,3 +179,10 @@
 
 
 **实现进展（2026-11-30）**：PR #167 已提交主画布空态、恢复、侧栏入口、原生位置选择及 j13/j14 回归断言；仍需合并后验收、视觉核对与发布。保留当前侧栏入口方案。
+
+
+## 2026-12-03 — Planning-first prototype checkpoint (#169)
+
+Owner decision supersedes the historical mobile line above: Apple uses Rivet + shared SwiftUI after real-device qualification; Glaze remains desktop until the Apple Mac parity gate, and remains Windows/Linux thereafter. `prototype/planning.html` is the responsive next-generation review surface, with isolated CSS/JS and fixture storage. Existing mobile/desktop pages remain the v5 baseline until migration. Product behavior target: PRODUCT-SPEC §9. This is not a shipped feature claim. Compact/regular review sizes: 320, 390, 768, 1024 and 1440 CSS px; light/dark, keyboard/touch, empty/search/error/draft/recurrence paths. Theme and semantic colors reuse shared.css. Native components must map semantic tokens rather than duplicate business rules.
+
+Starting SHA: 38f80856ce764b1c4b53a31225c973d29d21a634. Family policy source blobs consulted: PORTFOLIO 5d51e402da8b58c03336f8ab17e39f2ed0827a47; PRODUCT-STANDARD 7adba7463e644a597b286dca9a5c07c736ab51f5; DOCUMENTATION-LANGUAGES d4a4de691a9284bf80d75eb31ed1dbf9501b2124. tlai-product skill and visual screenshot comparison unavailable in this connector session; do not close visual acceptance. Chinese prototype copy is an internal review surface; production bilingual parity remains required.
