@@ -27,3 +27,6 @@ test('date and recurrence validation',()=>{
  assert.notEqual(R.validate(base),'');assert.notEqual(R.validate({...base,schedule:'someday',start:''}),'');
  assert.equal(R.validate({...base,deadline:'2026-01-12',repeat:'daily'}),'');
 });
+
+test('manual reorder leaves unrelated tasks in their positions',()=>{const data={tasks:[{id:1},{id:2},{id:3},{id:4}]};assert.equal(R.move(data,[1,3],3,-1),true);assert.deepEqual(data.tasks.map(t=>t.id),[3,2,1,4]);assert.equal(R.move(data,[3,1],3,-1),false);});
+test('project removal preserves every task and its schedule',()=>{const data={projects:[{id:1},{id:2}],tasks:[{id:1,project:1,schedule:'dated',deadline:'2026-12-31'},{id:2,project:1,done:true},{id:3,project:2}]};assert.equal(R.removeProject(data,1),true);assert.deepEqual(data.projects,[{id:2}]);assert.deepEqual(data.tasks,[{id:1,project:0,schedule:'dated',deadline:'2026-12-31'},{id:2,project:0,done:true},{id:3,project:2}]);});

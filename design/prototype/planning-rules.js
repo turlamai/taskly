@@ -45,6 +45,20 @@ function complete(data,id,today){
  }
  t.done=true;t.completedAt=today;return 'completed';
 }
-const api={belongs,futureDate,advance,validate,complete};
+// Reorder only the visible group; unrelated task positions remain intact.
+function move(data,ids,id,delta){
+ const i=ids.indexOf(id),j=i+delta;
+ if(i<0||j<0||j>=ids.length)return false;
+ const a=data.tasks.findIndex(t=>t.id===ids[i]),b=data.tasks.findIndex(t=>t.id===ids[j]);
+ if(a<0||b<0)return false;
+ [data.tasks[a],data.tasks[b]]=[data.tasks[b],data.tasks[a]];return true;
+}
+function removeProject(data,id){
+ if(!data.projects.some(p=>p.id===id))return false;
+ data.projects=data.projects.filter(p=>p.id!==id);
+ for(const t of data.tasks)if(t.project===id)t.project=0;
+ return true;
+}
+const api={belongs,futureDate,advance,validate,complete,move,removeProject};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.PlanningRules=api;
 })(globalThis);
