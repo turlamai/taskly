@@ -208,3 +208,7 @@ Start b71aa3b3b60bfd0ccb0126cd947af364aa04a380 (12/12 checks successful). Policy
 ### Candidate CRUD checkpoint
 
 Start 3e2fcfce6301d7bb03d7d278a94f1e7ddee61d3e; previous core failure was JSON hash equality (hasheq vs hash), corrected without weakening content assertion. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Candidate CRUD and project/area association tests added; v5 runtime and visual gate unchanged.
+
+### Candidate logical backup checkpoint
+
+Start d1beb65862cbab222bd0c8165de92ec2a062048c; prior CI still queued. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added v2 logical export/validation/restore, v1 conversion and rollback tests. No production activation. Visual gate remains open.
