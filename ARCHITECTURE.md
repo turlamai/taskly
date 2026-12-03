@@ -1,4 +1,4 @@
-# Taskly Architecture — Shared Racket Core + Single glaze Host
+# Taskly Architecture — Shared Racket Core, Glaze Desktop and Apple Native
 
 > Status: **Mainline** — the glaze rewrite (issue #141) is the product line
 > (single `main` branch); one glaze host (web UI + thin native
@@ -6,7 +6,13 @@
 > history lives in git (the pre-rewrite native line ends at commit
 > `51c9c1c`; the three-native-host line ends with the glaze rewrite).
 
-## Decision
+## Owner decision — 2026-12-03 (#168)
+
+Apple native delivery uses Rivet + SwiftUI for iOS/iPadOS, then macOS after device qualification and parity. Existing Glaze macOS remains the released line until that gate; Windows and Linux retain Glaze. Both presentation lines consume the same Racket domain functions, DTOs and SQLite format. No cross-framework dependency in either host. Mobile imports `business-backend.rkt` without the desktop updater; the desktop composition `backend.rkt` preserves its existing exports. App Store builds must not include desktop executable-download/update machinery. Rivet mobile is experimental: simulator RPC evidence exists; Taskly database round trips, physical device signing, offline operation, launch latency and App Store qualification remain open. Do not advertise mobile support yet.
+
+Product evolution precedes large UI porting: specify Inbox, start versus deadline, deferred/Someday tasks and recurring tasks before any schema change; preserve old database/backup/CLI semantics with migration tests. Share SwiftUI components among Apple platforms, adapt navigation to size class, retain separate Glaze presentation for non-Apple desktops. No raw active WAL file synchronization; coordinated launch does not imply realtime sync.
+
+## Decision (desktop baseline)
 
 Taskly converged from three duplicated application implementations toward
 one Racket application core connected to a single Glaze host through
@@ -37,7 +43,7 @@ quick-capture window).
 | view composition, drafts, autosave, undo staging | web UI (`apps/desktop/`) |
 | IME, keyboard, accessibility | web platform (single host, all OSes) |
 | file dialogs, tray, global hotkey, autostart, capture window | glaze thin host (`backend/`) |
-| signing/package/update integration | glaze build + release tooling (feed stays rivet format) |
+| signing/package/update integration | glaze build + release tooling (compatible schema-1 feed) |
 
 ## Target data flow
 
@@ -60,7 +66,7 @@ glaze typed route (backend/main.rkt, 1:1 glaze-schema.json)
 Persistent business worker → native Racket Taskly service
     │
     ├── validation / date / commands
-    ├── SQLite v4 repository
+    ├── SQLite v5 repository
     └── state + domain events (`changed` publish)
     │
     ▼
@@ -112,7 +118,8 @@ taskly/
 │   │   ├── db.rkt
 │   │   ├── service.rkt
 │   │   ├── dto.rkt
-│   │   ├── backend.rkt      # Native Racket business functions
+│   │   ├── business-backend.rkt # Shared host-neutral business functions
+│   │   ├── backend.rkt      # Desktop composition, signed updater
 │   │   ├── cli.rkt          # agent CLI (taskly list|add|…)
 │   │   ├── updater.rkt      # update feed client (shared/spec/UPDATE.md)
 │   │   └── version.rkt
@@ -143,7 +150,7 @@ taskly/
 
 The host rewrite does not define a new product format.
 
-- `PRAGMA user_version = 4`
+- `PRAGMA user_version = 5`
 - existing `.db` files open in-place
 - WAL remains enabled
 - default list remains `工作` / `📋` / signed ARGB `0xFF007AFF`
@@ -161,9 +168,7 @@ Glaze owns the typed API, native window lifecycle and desktop integration.
 Waybill is the intended shared artifact transfer and verification layer;
 Glaze owns the managed update lifecycle and platform installation policy.
 The deployed signed update feed remains compatible with the old client.
-Until the upstream managed updater is qualified, Taskly still uses Rivet's
-update library and signing CLI for that limited purpose. This is a migration
-constraint, not part of the target architecture.
+The desktop line now uses the Glaze managed updater and schema-1 signing helpers; the upstream branch is pinned pending qualification. Rivet is permitted solely in the separate Apple native composition, not the desktop distribution dependency closure.
 
 Upstream gaps this rewrite drove, since closed: glaze#140 (Windows capture
 vertical flip), glaze#141 (tray on-event dead parameter / left click /

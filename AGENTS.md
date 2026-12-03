@@ -8,7 +8,11 @@
 
 ## Current owner decision — 2026-11-18 quality-first
 
-This is a **non-commercial development product**. The previous 2026-10 authorization, pricing, trial, Pro and Permit/Commerce rollout decisions are canceled. Do not implement or restore checkout, activation, subscription, paid feature gates, trial expiry or update-entitlement windows. Keep source licenses, release-signature verification, privacy protections and tested data migration intact. Focus only on real product functionality, cross-platform parity (single glaze host), recovery, clear bilingual READMEs and honest website status. Read the [current family policy](https://github.com/turlamai/turlamai.github.io/blob/master/PORTFOLIO.md) before every development slice.
+This is a **non-commercial development product**. The previous 2026-10 authorization, pricing, trial, Pro and Permit/Commerce rollout decisions are canceled. Do not implement or restore checkout, activation, subscription, paid feature gates, trial expiry or update-entitlement windows. Keep source licenses, release-signature verification, privacy protections and tested data migration intact. Focus only on real product functionality, cross-platform product parity (Glaze desktop; Apple native line per #168), recovery, clear bilingual READMEs and honest website status. Read the [current family policy](https://github.com/turlamai/turlamai.github.io/blob/master/PORTFOLIO.md) before every development slice.
+
+## Owner decision — 2026-12-03 Apple native line
+
+Use Rivet + shared SwiftUI for iOS/iPadOS, then macOS after device and parity qualification; keep current Glaze desktop releases, and retain Glaze on Windows/Linux. Product planning improvements precede schema changes and broad UI porting. Import `racket/taskly/business-backend.rkt` from mobile; never import the desktop signed updater into App Store bundles. Separate host dependencies, shared domain and data format. See ARCHITECTURE.md and #168. This is a development decision, not a supported-platform or release claim.
 
 ## Required policy discovery at each slice
 
@@ -81,7 +85,7 @@ requirement、放宽断言、改 golden 期望或用 CLI 代替 GUI 行为来让
 required suite 只要在声明平台未执行、超时、失败或没有生成本次运行的新证据，
 就不能称为完成。真窗旅程的门禁与平台例外声明在 PRODUCT-SPEC §6。
 
-发布 = 改 `VERSION` + `product.rktd` + `racket/taskly/version.rkt` + `package.json` + `CHANGELOG.md`（同值）→ 推 tag `v*`，release.yml 自动打包三平台 + SHA256SUMS + 签名 update manifest（馈送保持 rivet 格式，`raco rivet sign-manifest` 签名）。
+发布 = 改 `VERSION` + `product.rktd` + `racket/taskly/version.rkt` + `package.json` + `CHANGELOG.md`（同值）→ 推 tag `v*`，release.yml 自动打包三平台 + SHA256SUMS + 签名 update manifest（保留 schema-1 签名格式，`scripts/sign-update-manifest.rkt` 使用 Glaze）。
 
 ## 实现路由（agent 按任务读真源）
 
@@ -144,7 +148,7 @@ taskly/
 - **加 RPC**：`racket/taskly/backend.rkt` 定义 → `gen-rpc-types.py` + `raco glaze schema write` → `backend/main.rkt` 加 1:1 typed 路由 → 门禁绿 → UI 经 `packages/core` 调用
 - **Web UI**：`apps/desktop/src/`（store 快照 + 逐字段 autosave；交互基准见 PRODUCT-SPEC §5/§6，视觉基准 `design/prototype/`）；真窗验收 `racket verify.rkt`
 - **改文案**：改 `shared/i18n/`，跑 `python3 scripts/gen-web-i18n.py` 重生成 `i18n.ts`（`sync-i18n.sh --check` 校验键齐）；改清单图标：改 `shared/emoji.json`
-- **发版**：见「快速命令」发布链；两 pin（`RIVET_PIN`/`GLAZE_PIN` 跨 ci/acceptance/release 对齐，`scripts/check-dependency-pins.sh` 门禁）只能有意 bump 并重新跑全套 CI；keel 是 rivet 的依赖，经 catalog 由 `--auto` 解析，不单独 pin（#129）
+- **发版**：见「快速命令」发布链；Glaze 桌面 pin 跨 ci/acceptance/release 对齐，Apple 原生依赖独立维护；修改依赖后重新执行对应完整验收。
 
 ## 组合定位（Portfolio placement）
 
