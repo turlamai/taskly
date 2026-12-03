@@ -221,3 +221,7 @@ Candidate CRUD adds areas and project_areas, with existing lists unassigned by d
 ### Candidate detail and DTO boundary
 
 The application session now reads complete task details and saves the title, project, plan, notes, priority, tags, subtasks, URL and deadline-associated reminder time in one transaction. Completion, creation date and successor metadata remain server-owned. `planning-wire.rkt` defines explicit camelCase JSON objects, null optional fields and strict editable-field allowlists. It exposes snapshot/detail encoding and validated detail save, not a registered RPC or a generated client. Both adapters still require integration. Existing v5 RPC and runtime are untouched.
+
+### Candidate RPC vertical slice
+
+`planning-rpc/json` in `planning-wire.rkt` accepts a host-bound candidate session and a closed method vocabulary: snapshot, detail, create, save, complete, reopen, focus, delete. It validates exact request fields and positive JS-safe IDs, returns JSON values, and never opens files or restores backups on behalf of callers. It is an in-process handler, not a registered Glaze route or a Rivet transport. The candidate test serializes real JSON in both directions and exercises capture, detail edits, completion replay and reopen persistence. Focus is currently a toggle, so transport retries must not blindly replay it. Host authorization, session generation guards and adapter registrations remain required.

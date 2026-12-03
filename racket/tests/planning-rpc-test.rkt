@@ -1,0 +1,48 @@
+#lang racket/base
+(require db json rackunit racket/file
+         "../taskly/db.rkt" "../taskly/planning.rkt" "../taskly/planning-store.rkt"
+         "../taskly/planning-session.rkt" "../taskly/planning-wire.rkt" "../taskly/errors.rkt")
+(define root (make-temporary-file "taskly-rpc-~a" 'directory))
+(define path (build-path root "candidate.db"))
+(define day "2026-12-03")
+(define plan (plan->json (task-plan 'dated day day 'weekly #f)))
+(define (rpc s method args)
+  ;; Exercise actual JSON serialization both directions, not Racket objects.
+  (string->jsexpr (jsexpr->string (planning-rpc/json s method (string->jsexpr (jsexpr->string args))))))
+(define (today s [view "today"])
+  (rpc s "snapshot" (hasheq 'day day 'view view 'project 'null)))
+(dynamic-wind void
+ (lambda ()
+   (close-taskly-db (create-taskly-db path))
+   (define conn (sqlite3-connect #:database path #:mode 'read/write))
+   (dynamic-wind void (lambda () (migrate-planning-candidate! conn)) (lambda () (disconnect conn)))
+   (define s (open-planning-session path))
+   (define id #f)
+   (dynamic-wind void
+    (lambda ()
+      (define created (rpc s "create" (hasheq 'title "Draft" 'plan plan 'project 'null)))
+      (set! id (hash-ref created 'id))
+      (define draft (hasheq 'title "Release" 'project 'null 'plan plan 'notes "note"
+                            'priority 2 'tags '("work") 'subtasks '() 'url 'null 'dueTime 'null))
+      (check-equal? (hash-ref (rpc s "save" (hasheq 'id id 'draft draft)) 'title) "Release")
+      (check-equal? (hash-ref (car (hash-ref (today s) 'tasks)) 'id) id)
+      (check-equal? (rpc s "focus" (hasheq 'id id 'day day)) (hasheq 'status "added"))
+      (define completed (rpc s "complete" (hasheq 'id id 'day day)))
+      (check-equal? completed (rpc s "complete" (hasheq 'id id 'day day)))
+      (check-equal? (length (hash-ref (today s "all") 'tasks)) 2)
+      (check-equal? (rpc s "reopen" (hasheq 'id id)) (hasheq 'status "locked"))
+      (for ([method '("open" "restore-backup" "execute-sql")])
+        (check-exn exn:fail:taskly? (lambda () (rpc s method (hasheq)))))
+      (check-exn exn:fail:taskly? (lambda () (rpc s "detail" (hasheq 'id id 'path "/tmp/x"))))
+      (check-exn exn:fail:taskly? (lambda () (rpc s "detail" (hasheq 'id 9007199254740992))))
+      (check-exn exn:fail:taskly? (lambda () (rpc s "save" (hasheq 'id id 'draft (hash-set draft 'completed #t))))))
+    (lambda () (close-planning-session! s)))
+   (define reopened (open-planning-session path))
+   (dynamic-wind void
+    (lambda ()
+      (check-equal? (hash-ref (today reopened) 'focus) (list id))
+      (check-equal? (hash-ref (rpc reopened "detail" (hasheq 'id id)) 'title) "Release")
+      (check-true (hash-ref (rpc reopened "detail" (hasheq 'id id)) 'completed))
+      (check-equal? (length (hash-ref (today reopened "upcoming") 'tasks)) 1))
+    (lambda () (close-planning-session! reopened))))
+ (lambda () (delete-directory/files root)))

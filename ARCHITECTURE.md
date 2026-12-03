@@ -193,3 +193,6 @@ Missing rivet/glaze capabilities surface as upstream issues/PRs against
 `turlamai/rivet` / `turlamai/glaze` as product work hits them; the
 historical backlog of taskly-driven framework work (and its resolution
 record) is in git history and the upstream issue trackers.
+## Planning candidate RPC checkpoint (#169)
+
+Starting SHA f8b18dd830bb8f64b9e805d99bcc049f75aeb347; family policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. The candidate JSON handler covers the first vertical slice; the existing Glaze schema and generated clients are unchanged until the real host registration is implemented. No secondary transport is introduced. Prior CI: 9 successes, two macOS checks queued. V5 production remains active. Visual gate remains unverified.

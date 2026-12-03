@@ -4,7 +4,7 @@
 (require racket/match racket/list "planning.rkt" "planning-session.rkt"
          "planning-store.rkt" "model.rkt" "errors.rkt")
 (provide plan->json json->plan detail->json snapshot->json
-         planning-json-read planning-json-save!)
+         planning-json-read planning-json-save! planning-rpc/json)
 (define (bad msg) (raise-taskly 'validation 2 msg))
 (define (n v) (if v v 'null))
 (define (o v) (if (eq? v 'null) #f v))
@@ -61,3 +61,54 @@
                         (shape x '(text done))
                         (subtask (field x 'text) (field x 'done)))
                       (o (field p 'url)) (o (field p 'dueTime)))))
+
+;; Transport-neutral RPC handler, invoked by an already authenticated local
+;; host with a bound candidate session. No path, session creation, backup
+;; restore, arbitrary SQL or filesystem access in this route vocabulary.
+(define (id-field p key)
+  (define v (field p key))
+  (unless (and (exact-integer? v) (<= 1 v 9007199254740991))
+    (bad "Expected positive JS-safe integer ID."))
+  v)
+(define (project-field p)
+  (if (eq? (field p 'project) 'null) #f (id-field p 'project)))
+(define (day-field p)
+  (define d (field p 'day))
+  (unless (civil-day? d) (bad "Invalid civil day."))
+  d)
+(define (planning-rpc/json s method args)
+  (case (if (string? method) (string->symbol method) method)
+    [(snapshot)
+     (shape args '(day view project))
+     (define view (field args 'view))
+     (unless (and (string? view) (member view '("all" "inbox" "today" "upcoming" "anytime" "someday" "logbook" "project")))
+       (bad "Unknown planning view."))
+     (snapshot->json (planning-snapshot s (day-field args) #:view (string->symbol view)
+                                        #:project (project-field args)))]
+    [(detail)
+     (shape args '(id))
+     (planning-json-read s (id-field args 'id))]
+    [(create)
+     (shape args '(title plan project))
+     (define id (planning-command! s 'create-task (field args 'title)
+                                   (json->plan (field args 'plan)) (project-field args)))
+     (planning-json-read s id)]
+    [(save)
+     (shape args '(id draft))
+     (define draft (field args 'draft))
+     (unless (hash? draft) (bad "Invalid detail draft."))
+     (project-field draft)
+     (planning-json-save! s (id-field args 'id) draft)]
+    [(complete)
+     (shape args '(id day))
+     (hasheq 'successorId (n (planning-command! s 'complete (id-field args 'id) (day-field args))))]
+    [(reopen)
+     (shape args '(id))
+     (hasheq 'status (symbol->string (planning-command! s 'reopen (id-field args 'id))))]
+    [(focus)
+     (shape args '(id day))
+     (hasheq 'status (symbol->string (planning-command! s 'toggle-focus (day-field args) (id-field args 'id))))]
+    [(delete)
+     (shape args '(id))
+     (hasheq 'deleted (planning-command! s 'delete-task (id-field args 'id)))]
+    [else (bad "Unknown planning RPC.")]))
