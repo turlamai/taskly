@@ -11,7 +11,7 @@ export type Plan = {
 };
 export type PlanningRow = {
   id: number; project: number | null; title: string;
-  completed: boolean; plan: Plan; completedOn: string | null;
+  completed: boolean; plan: Plan; completedOn: string | null; priority: number;
 };
 export type DetailDraft = {
   title: string; project: number | null; plan: Plan;
@@ -33,6 +33,7 @@ export const planningCandidate = {
   status: () => call<{ enabled: boolean }>('status', {}),
   snapshot: (day: string, view: PlanningView, project: number | null = null) =>
     call<PlanningSnapshot>('snapshot', { day, view, project }),
+  search: (day: string, keyword: string) => call<PlanningSnapshot>('search', { day, keyword }),
   detail: (id: number) => call<PlanningDetail>('detail', { id }),
   create: (title: string, plan: Plan, project: number | null = null) =>
     call<PlanningDetail>('create', { title, plan, project }),

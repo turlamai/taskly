@@ -36,28 +36,38 @@ export async function bootPlanning():Promise<void>{
   capture.placeholder=tr('＋ 添加任务…','＋ Add task…');capture.required=true;capture.maxLength=1000;capture.setAttribute('aria-label',tr('快速添加任务','Quick add'));
   const add=el('button',tr('添加','Add'));add.type='submit';quick.append(capture,add);
   const daily=el('section');daily.id='daily';
+  const filters=el('div');filters.id='filter';
+  const searchForm=el('form',undefined,'quick-form'),search=input('search','');
+  search.maxLength=200;search.placeholder=tr('搜索标题、备注或标签','Search title, notes or tags');search.setAttribute('aria-label',tr('搜索任务','Search tasks'));
+  const searchSubmit=el('button',tr('搜索','Search'));searchSubmit.type='submit';
+  const clearSearch=button(tr('清除','Clear'),()=>void run(async()=>{search.value='';query='';await refresh();}));
+  searchForm.append(search,searchSubmit,clearSearch);
+  const sorting=el('select');for(const [v,name] of [['default',tr('默认排序','Default order')],['priority',tr('优先级','Priority')],['date',tr('日期','Date')]] as const){const o=el('option',name);o.value=v;sorting.append(o);}
+  filters.append(field(tr('排序','Sort'),sorting));
   const tasks=el('div'),error=el('p');error.setAttribute('role','alert');error.hidden=true;
   const projectDialog=el('dialog');projectDialog.setAttribute('aria-label',tr('项目管理','Manage project'));
   const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
   const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
   nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,button(tr('＋ 新建项目','＋ New project'),()=>showProject()),el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
-  workspace.append(heading,summary,quick,daily,tasks,error,status);
+  workspace.append(heading,summary,searchForm,quick,daily,filters,tasks,error,status);
   shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog);
-  let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false;
+  let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
-  async function refresh(){state=await api.snapshot(day(),view,project);render();}
+  async function refresh(){state=query?await api.search(day(),query):await api.snapshot(day(),view,project);render();}
+  searchForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{const old=query;query=search.value.trim();try{await refresh();}catch(e){query=old;throw e;}});});
+  sorting.addEventListener('change',render);
   async function run(action:()=>Promise<void>){
     if(busy)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
     try{await action();}catch(e){message(e);}
     finally{busy=false;shell.removeAttribute('aria-busy');}
   }
   const selectView=(next:PlanningView,id:number|null=null)=>void run(async()=>{
-    const previous=view,old=project;view=next;project=id;
-    try{await refresh();}catch(e){view=previous;project=old;throw e;}
+    const previous=view,old=project,oldQuery=query;view=next;project=id;query='';
+    try{await refresh();search.value='';}catch(e){view=previous;project=old;query=oldQuery;throw e;}
   });
   function navButton(v:PlanningView,id:number|null=null,name:string=label(v)){
     const b=button(name,()=>selectView(v,id),'nav-button');
-    if(view===v&&project===id)b.setAttribute('aria-current','page');
+    if(!query&&view===v&&project===id)b.setAttribute('aria-current','page');
     return b;
   }
   function render(){
@@ -69,18 +79,26 @@ export async function bootPlanning():Promise<void>{
     for(const p of snap.projects){const a=p.area??tr('未分组','Ungrouped');areas.set(a,[...(areas.get(a)??[]),p]);}
     for(const [a,ps] of areas){projects.append(el('div',a,'area-name'));for(const p of ps){const row=el('div');row.append(navButton('project',p.id,p.name),button(tr('编辑','Edit'),()=>showProject(p)));projects.append(row);}}
     mobile.replaceChildren(...(['inbox','today','upcoming','all'] as PlanningView[]).map(v=>navButton(v)));
-    heading.textContent=view==='project'?snap.projects.find(p=>p.id===project)?.name??label(view):label(view);
+    heading.textContent=query?tr('搜索结果','Search results'):view==='project'?snap.projects.find(p=>p.id===project)?.name??label(view):label(view);
     summary.textContent=tr('任务 ','Tasks: ')+snap.tasks.length;
-    daily.hidden=view!=='today';
+    daily.hidden=!!query||view!=='today';
     daily.replaceChildren(el('strong',snap.day),el('p',tr('今日完成 ','Completed today: ')+snap.review.completed.length+' · '+tr('重点 ','Focus: ')+snap.focus.length+'/3'),
       button(tr('回顾今天','Review today'),()=>void run(openReview)));
     tasks.replaceChildren();
     const groups=new Map<string,PlanningRow[]>();
-    for(const t of snap.tasks){
-      const group=view==='today'?(t.plan.deadline&&t.plan.deadline<snap.day?tr('已逾期','Overdue'):snap.focus.includes(t.id)?tr('今日重点','Focus'):tr('其他安排','Other tasks')):label(view);
+    const ordered=[...snap.tasks];
+    const dateKey=(t:PlanningRow)=>[t.plan.start,t.plan.deadline].filter((x):x is string=>!!x&&x>snap.day).sort()[0]??t.plan.deadline??t.plan.start??'9999-12-31';
+    ordered.sort((a,b)=>{
+      if(sorting.value==='priority'&&a.priority!==b.priority)return b.priority-a.priority;
+      if(view==='logbook'&&!query)return (b.completedOn??'').localeCompare(a.completedOn??'')||b.id-a.id;
+      if(sorting.value==='date'||view==='upcoming'||view==='today')return dateKey(a).localeCompare(dateKey(b))||a.id-b.id;
+      return a.id-b.id;
+    });
+    for(const t of ordered){
+      const group=query?tr('搜索结果','Search results'):view==='today'?(t.plan.deadline&&t.plan.deadline<snap.day?tr('已逾期','Overdue'):snap.focus.includes(t.id)?tr('今日重点','Focus'):tr('其他安排','Other tasks')):label(view);
       groups.set(group,[...(groups.get(group)??[]),t]);
     }
-    const order=view==='today'?[tr('已逾期','Overdue'),tr('今日重点','Focus'),tr('其他安排','Other tasks')]:[label(view)];
+    const order=query?[tr('搜索结果','Search results')]:view==='today'?[tr('已逾期','Overdue'),tr('今日重点','Focus'),tr('其他安排','Other tasks')]:[label(view)];
     for(const name of order){
       const rows=groups.get(name);if(!rows?.length)continue;
       const section=el('section',undefined,'task-section');section.append(el('h2',name));
@@ -95,7 +113,7 @@ export async function bootPlanning():Promise<void>{
         const open=button('',()=>void run(async()=>showDetail(await api.detail(t.id))),'task-open');
         open.append(el('span',t.title,'task-name'),el('span',[t.plan.start,t.plan.deadline,t.plan.recurrence!=='none'?t.plan.recurrence:null].filter(Boolean).join(' · '),'meta-text'));
         row.append(check,open);
-        if((view==='today'&&!t.completed)||snap.focus.includes(t.id)){const focused=snap.focus.includes(t.id);const star=button(focused?'★':'☆',()=>void run(async()=>{
+        if((!query&&view==='today'&&!t.completed)||snap.focus.includes(t.id)){const focused=snap.focus.includes(t.id);const star=button(focused?'★':'☆',()=>void run(async()=>{
           const result=await api.focus(t.id,day());await refresh();if(result.status==='full')throw new Error(tr('最多三项今日重点。','Choose at most three focus tasks.'));if(result.status==='ineligible')throw new Error(tr('任务不属于今天。','Task is not eligible for Today.'));
         }),'focus-toggle');star.setAttribute('aria-pressed',String(focused));star.setAttribute('aria-label',tr('今日重点：','Focus: ')+t.title);row.append(star);}
         section.append(row);
@@ -105,7 +123,7 @@ export async function bootPlanning():Promise<void>{
     if(!snap.tasks.length)tasks.append(el('p',tr('暂无任务','No tasks'),'meta-text'));
   }
   quick.addEventListener('submit',e=>{e.preventDefault();const title=capture.value.trim();if(!title)return;void run(async()=>{
-    await api.create(title,planFor(view),view==='project'?project:null);capture.value='';await refresh();status.textContent=tr('任务已添加','Task added');capture.focus();
+    await api.create(title,planFor(query?'inbox':view),!query&&view==='project'?project:null);capture.value='';if(query){query='';search.value='';view='inbox';project=null;}await refresh();status.textContent=tr('任务已添加','Task added');capture.focus();
   });});
   function showDetail(t:PlanningDetail){
     detail.replaceChildren();const form=el('form');const title=input('text',t.title);title.required=true;title.maxLength=1000;
@@ -123,7 +141,7 @@ export async function bootPlanning():Promise<void>{
     const formError=el('p');formError.setAttribute('role','alert');formError.hidden=true;
     const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});
     const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
-    const footer=el('footer');footer.append(cancel,save);
+    const footer=el('footer');footer.append(button(tr('删除','Delete'),()=>{if(busy||!confirm(tr('永久删除此任务？','Permanently delete this task?')))return;void run(async()=>{await api.delete(t.id);detail.close();await refresh();status.textContent=tr('任务已删除','Task deleted');});},'destructive'),cancel,save);
     form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),field(tr('优先级','Priority'),priority),field(tr('标签（逗号分隔）','Tags (comma separated)'),tags),field(tr('链接','Link'),url),field(tr('提醒时间','Reminder time'),time),el('h3',tr('子任务','Subtasks')),subList,button(tr('＋ 子任务','＋ Subtask'),()=>addSub()),formError,footer);
     form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;void run(async()=>{
       formError.hidden=true;save.disabled=true;cancel.disabled=true;
@@ -131,9 +149,10 @@ export async function bootPlanning():Promise<void>{
         const p:Plan={schedule:schedule.value as Plan['schedule'],start:schedule.value==='dated'?start.value||null:null,deadline:deadline.value||null,recurrence:repeat.value as Plan['recurrence'],anchor:null};
         if(p.recurrence==='monthly'&&p.start)p.anchor=t.plan.start===p.start&&t.plan.recurrence==='monthly'?t.plan.anchor:Number(p.start.slice(8,10));
         const draft:DetailDraft={title:title.value,notes:notes.value||null,project:projectInput.value?Number(projectInput.value):null,plan:p,priority:Number(priority.value),tags:tags.value===t.tags.join(', ')?t.tags:tags.value.split(',').map(v=>v.trim()).filter(Boolean),subtasks:subRows.map(v=>({text:v.text.value,done:v.done.checked})),url:url.value||null,dueTime:time.value||null};
-        await api.save(t.id,draft);detail.close();await refresh();status.textContent=tr('已保存','Saved');
+        await api.save(t.id,draft);detail.close();status.textContent=tr('已保存','Saved');
       }catch(e){formError.textContent=e instanceof Error?e.message:String(e);formError.hidden=false;}
       finally{save.disabled=false;cancel.disabled=false;}
+      if(!detail.open)await refresh();
     });});
     detail.append(form);detail.showModal();title.focus();
   }

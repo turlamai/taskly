@@ -3,14 +3,14 @@
 ;; The session owns the connection and serializes every request.
 (require db json racket/file racket/path racket/list
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
-         "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt")
+         "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string)
 (provide open-planning-session close-planning-session!
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
-         (struct-out planning-detail) planning-task-detail)
+         (struct-out planning-detail) planning-task-detail planning-search)
 
 (struct session (conn lock closed?) #:mutable)
-(struct planning-row (id project title completed plan completed-on) #:transparent)
+(struct planning-row (id project title completed plan completed-on priority) #:transparent)
 (struct planning-state (day tasks projects focus review) #:transparent)
 (struct planning-detail (id project title notes priority tags subtasks url due-time created-at completed plan completed-on) #:transparent)
 (define (fail message) (raise-taskly 'validation 2 message))
@@ -47,11 +47,11 @@
   (when (and (eq? view 'project) (not (exact-positive-integer? project)))
     (fail "Project view requires an ID."))
   (define tasks
-    (for/list ([row (in-list (query-rows conn "SELECT t.id,t.list_id,t.text,t.completed,p.completed_on FROM tasks t JOIN task_plans p ON p.task_id=t.id ORDER BY t.id"))])
+    (for/list ([row (in-list (query-rows conn "SELECT t.id,t.list_id,t.text,t.completed,p.completed_on,t.priority FROM tasks t JOIN task_plans p ON p.task_id=t.id ORDER BY t.id"))])
       (define id (vector-ref row 0))
       (planning-row id (opt (vector-ref row 1)) (vector-ref row 2)
                     (= 1 (vector-ref row 3)) (candidate-plan conn id)
-                    (opt (vector-ref row 4)))))
+                    (opt (vector-ref row 4)) (or (opt (vector-ref row 5)) 0))))
   (define visible
     (filter (lambda (t)
               (case view
@@ -153,3 +153,25 @@
                   (sql-opt (task-plan-start plan)) (sql-opt (task-plan-deadline plan))
                   (symbol->string (task-plan-recurrence plan)) (sql-opt (task-plan-anchor plan)) id)
       (detail conn id))))
+
+;; Search globally, including completed history; literal substring matching
+;; means "%" and "_" are not interpreted as SQL wildcards. Use the same
+;; session lock for the complete result and planning projection.
+(define (planning-search s day keyword)
+  (define q (string-foldcase (validate-search-keyword! keyword)))
+  (with-session s
+    (lambda (conn)
+      (define state (snapshot conn day 'all #f))
+      (define ids
+        (for/list ([row (in-list (query-rows conn "SELECT id,text,notes,tags FROM tasks ORDER BY id"))]
+                   #:when
+                   (or (string-contains? (string-foldcase (vector-ref row 1)) q)
+                       (and (not (sql-null? (vector-ref row 2)))
+                            (string-contains? (string-foldcase (vector-ref row 2)) q))
+                       (for/or ([tag (in-list (decode-list (vector-ref row 3)))])
+                         (string-contains? (string-foldcase tag) q))))
+          (vector-ref row 0)))
+      (define selected (for/hash ([id (in-list ids)]) (values id #t)))
+      (struct-copy planning-state state
+                   [tasks (filter (lambda (row) (hash-has-key? selected (planning-row-id row)))
+                                  (planning-state-tasks state))]))))

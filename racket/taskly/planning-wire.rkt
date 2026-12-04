@@ -39,6 +39,7 @@
           'tasks (for/list ([t (in-list (planning-state-tasks s))])
                    (hasheq 'id (planning-row-id t) 'project (n (planning-row-project t))
                            'title (planning-row-title t) 'completed (planning-row-completed t)
+                           'priority (planning-row-priority t)
                            'plan (plan->json (planning-row-plan t))
                            'completedOn (n (planning-row-completed-on t))))
           'projects (for/list ([p (in-list (planning-state-projects s))])
@@ -85,6 +86,9 @@
        (bad "Unknown planning view."))
      (snapshot->json (planning-snapshot s (day-field args) #:view (string->symbol view)
                                         #:project (project-field args)))]
+    [(search)
+     (shape args '(day keyword))
+     (snapshot->json (planning-search s (day-field args) (field args 'keyword)))]
     [(detail)
      (shape args '(id))
      (planning-json-read s (id-field args 'id))]

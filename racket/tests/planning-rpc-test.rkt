@@ -29,6 +29,11 @@
       (define draft (hasheq 'title "Release" 'project 'null 'plan plan 'notes "note"
                             'priority 2 'tags '("work") 'subtasks '() 'url 'null 'dueTime 'null))
       (check-equal? (hash-ref (rpc s "save" (hasheq 'id id 'draft draft)) 'title) "Release")
+      (for ([q '("RELEASE" "note" "work")])
+        (define rows (hash-ref (rpc s "search" (hasheq 'day day 'keyword q)) 'tasks))
+        (check-equal? (map (lambda (x) (hash-ref x 'id)) rows) (list id))
+        (check-equal? (hash-ref (car rows) 'priority) 2))
+      (check-equal? (hash-ref (rpc s "search" (hasheq 'day day 'keyword "%")) 'tasks) '())
       (check-equal? (hash-ref (car (hash-ref (today s) 'tasks)) 'id) id)
       (check-equal? (rpc s "focus" (hasheq 'id id 'day day)) (hasheq 'status "added"))
       (define completed (rpc s "complete" (hasheq 'id id 'day day)))
