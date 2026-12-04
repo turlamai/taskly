@@ -56,6 +56,37 @@ export async function runPlanningE2E(day:string){
     const all=await api.snapshot(day,'all');
     assert(all.tasks.filter(t=>t.title===renamed&&!t.completed).length===1,'expected one successor');
     await report(stage,true,'exactly one recurring successor');
+    stage='search';
+    get<HTMLInputElement>('#planningSearch').value='verified note';
+    get<HTMLButtonElement>('#planningSearchSubmit').click();
+    await until(()=>idle()&&!!document.querySelector('[data-task-id="'+id+'"]'),'search completed history');
+    assert(document.querySelectorAll('[data-task-id]').length===2,'search must include history and successor');
+    get<HTMLButtonElement>('#planningSearchClear').click();
+    await until(()=>idle()&&!document.querySelector('[data-task-id="'+id+'"]'),'clear search');
+    await report(stage,true,'notes search includes completed history; clear restores Today');
+    stage='order';
+    const aTitle='Planning order A',bTitle='Planning order B';
+    for(const title of [aTitle,bTitle]){
+      capture.value=title;get<HTMLButtonElement>('#planningAdd').click();
+      await until(async()=>idle()&&(await api.snapshot(day,'today')).tasks.some(t=>t.title===title),'create '+title);
+    }
+    const today=await api.snapshot(day,'today');
+    const a=today.tasks.find(t=>t.title===aTitle),b=today.tasks.find(t=>t.title===bTitle);
+    assert(a&&b,'missing order fixtures');
+    const sort=get<HTMLSelectElement>('#planningSort');sort.value='manual';sort.dispatchEvent(new Event('change',{bubbles:true}));
+    get<HTMLButtonElement>('[data-task-id="'+b.id+'"] [data-move=up]').click();
+    await until(async()=>{if(!idle())return false;const snap=await api.snapshot(day,'today');const ar=snap.tasks.find(t=>t.id===a.id)?.rank,br=snap.tasks.find(t=>t.id===b.id)?.rank;return ar!=null&&br!=null&&br<ar;},'manual order persisted');
+    const ids=Array.from(document.querySelectorAll<HTMLElement>('[data-task-id]')).map(x=>Number(x.dataset.taskId));
+    assert(ids.indexOf(b.id)<ids.indexOf(a.id),'manual order not rendered');
+    await report(stage,true,'manual order persisted and rendered');
+    stage='cancel';
+    get<HTMLButtonElement>('[data-task-id="'+a.id+'"] .task-open').click();
+    await until(()=>idle()&&get<HTMLDialogElement>('#detail').open,'open cancel draft');
+    get<HTMLInputElement>('#detail [name=title]').value='Unsaved draft';
+    get<HTMLButtonElement>('#planningCancel').click();
+    await until(()=>!get<HTMLDialogElement>('#detail').open,'cancel draft');
+    assert((await api.detail(a.id)).title===aTitle,'cancel persisted draft');
+    await report(stage,true,'cancel does not persist draft');
     await report('done',true,'candidate DOM journey completed');
   }catch(e){const msg=e instanceof Error?e.message:String(e);await report(stage,false,msg);await report('done',false,msg);}
 }

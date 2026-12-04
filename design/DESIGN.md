@@ -244,3 +244,7 @@ Starting SHA 4ac5c33b802e7dd8fa9e591e0b023e23d90ff32b; 12/12 previous CI green. 
 ### Candidate real-window acceptance
 
 Starting SHA 3209c65168a4775f7fb94de92eeb8cc4f46145f1; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Prior core and TS checks passed; 7/11 checks successful at slice start. Extended verify.rkt with separate V6 fixture, explicit candidate harness URL and independent required verdicts for DOM-driven capture, detail save, focus, deletion/undo and recurrence. Captures taskly-planning.png and retains all existing V5 journeys. Uses real embedded WebView and HTTP carrier; native GLZ1 carrier and human visual comparison remain unverified. No production activation. Family tlai-product skill remains unavailable.
+
+### Candidate acceptance extension
+
+Starting SHA 751656716fa5e99fe45b8320349f21884d8ab938; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Previous candidate CI queued at start. Extended required real-window journey with global notes search including completed history, clearing the search, persistent manual order through actual move controls, and cancel without persistence. Stable semantic DOM selectors are used by the harness; no mutation via verification RPC. Existing gates retained. No new runtime feature or production migration; actual window results and visual comparison remain pending.

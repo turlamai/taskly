@@ -40,11 +40,11 @@ export async function bootPlanning():Promise<void>{
   const daily=el('section');daily.id='daily';
   const filters=el('div');filters.id='filter';
   const searchForm=el('form',undefined,'quick-form'),search=input('search','');
-  search.maxLength=200;search.placeholder=tr('搜索标题、备注或标签','Search title, notes or tags');search.setAttribute('aria-label',tr('搜索任务','Search tasks'));
-  const searchSubmit=el('button',tr('搜索','Search'));searchSubmit.type='submit';
+  search.id='planningSearch';search.maxLength=200;search.placeholder=tr('搜索标题、备注或标签','Search title, notes or tags');search.setAttribute('aria-label',tr('搜索任务','Search tasks'));
+  const searchSubmit=el('button',tr('搜索','Search'));searchSubmit.type='submit';searchSubmit.id='planningSearchSubmit';
   const clearSearch=button(tr('清除','Clear'),()=>void run(async()=>{search.value='';query='';await refresh();}));
-  searchForm.append(search,searchSubmit,clearSearch);
-  const sorting=el('select');for(const [v,name] of [['default',tr('默认排序','Default order')],['manual',tr('手动排序','Manual order')],['priority',tr('优先级','Priority')],['date',tr('日期','Date')]] as const){const o=el('option',name);o.value=v;sorting.append(o);}
+  clearSearch.id='planningSearchClear';searchForm.append(search,searchSubmit,clearSearch);
+  const sorting=el('select');sorting.id='planningSort';for(const [v,name] of [['default',tr('默认排序','Default order')],['manual',tr('手动排序','Manual order')],['priority',tr('优先级','Priority')],['date',tr('日期','Date')]] as const){const o=el('option',name);o.value=v;sorting.append(o);}
   filters.append(field(tr('排序','Sort'),sorting));
   const tasks=el('div'),error=el('p');error.setAttribute('role','alert');error.hidden=true;
   const projectDialog=el('dialog');projectDialog.setAttribute('aria-label',tr('项目管理','Manage project'));
@@ -68,7 +68,7 @@ export async function bootPlanning():Promise<void>{
     try{await refresh();search.value='';}catch(e){view=previous;project=old;query=oldQuery;throw e;}
   });
   function navButton(v:PlanningView,id:number|null=null,name:string=label(v)){
-    const b=button(name,()=>selectView(v,id),'nav-button');
+    const b=button(name,()=>selectView(v,id),'nav-button');b.dataset.view=v;if(id!==null)b.dataset.projectId=String(id);
     if(!query&&view===v&&project===id)b.setAttribute('aria-current','page');
     return b;
   }
@@ -122,7 +122,7 @@ export async function bootPlanning():Promise<void>{
         if(sorting.value==='manual'&&!query&&view!=='logbook'){
           const reorder=el('div',undefined,'reorder');
           for(const [offset,glyph,name] of [[-1,'↑',tr('上移','Move up')],[1,'↓',tr('下移','Move down')]] as const){
-            const other=rows[i+offset];const b=button(glyph,()=>void run(async()=>{if(other){await api.reorder(t.id,other.id);await refresh();}}));b.disabled=!other;b.setAttribute('aria-label',name+': '+t.title);reorder.append(b);
+            const other=rows[i+offset];const b=button(glyph,()=>void run(async()=>{if(other){await api.reorder(t.id,other.id);await refresh();}}));b.dataset.move=offset===-1?'up':'down';b.disabled=!other;b.setAttribute('aria-label',name+': '+t.title);reorder.append(b);
           }row.append(reorder);
         }
         section.append(row);
@@ -148,7 +148,7 @@ export async function bootPlanning():Promise<void>{
     function addSub(value='',checked=false){const row=el('div',undefined,'task-line'),text=input('text',value),done=input('checkbox','');done.checked=checked;done.setAttribute('aria-label',tr('子任务完成','Subtask completed'));text.setAttribute('aria-label',tr('子任务标题','Subtask title'));text.maxLength=500;const entry={text,done,row};subRows.push(entry);row.append(done,text,button(tr('移除','Remove'),()=>{subRows.splice(subRows.indexOf(entry),1);row.remove();}));subList.append(row);}
     for(const sub of t.subtasks)addSub(sub.text,sub.done);
     const formError=el('p');formError.setAttribute('role','alert');formError.hidden=true;
-    const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});
+    const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});cancel.id='planningCancel';
     const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
     const footer=el('footer');const remove=button(tr('删除','Delete'),()=>{if(busy)return;void run(async()=>{const result=await api.deleteWithUndo(t.id);if(result.token===null)throw new Error(tr('任务不存在','Task not found'));undoToken=result.token;undo.hidden=false;detail.close();status.textContent=tr('任务已删除，可撤销','Task deleted; undo available');await refresh();});},'destructive');remove.id='planningDelete';footer.append(remove,cancel,save);
     form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),field(tr('优先级','Priority'),priority),field(tr('标签（逗号分隔）','Tags (comma separated)'),tags),field(tr('链接','Link'),url),field(tr('提醒时间','Reminder time'),time),el('h3',tr('子任务','Subtasks')),subList,button(tr('＋ 子任务','＋ Subtask'),()=>addSub()),formError,footer);
