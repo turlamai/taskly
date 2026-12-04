@@ -110,7 +110,7 @@
     [(string-ci=? input "now") (format-full (now-seconds))]
     [else
      (match (regexp-match
-             #px"^(\\d{1,2})(?::(\\d{2}))?(am|pm)?(?:\\s+(tomorrow|tmw|sun|mon|tue|wed|thu|fri|sat))?$"
+             #px"(?i:^(\\d{1,2})(?::(\\d{2}))?(am|pm)?(?:\\s+(tomorrow|tmw|sun|mon|tue|wed|thu|fri|sat))?$)"
              input)
        [(list _ hour-text minute-text ampm-text modifier-text)
         (define hour0 (string->number hour-text))
