@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 planning candidate: non-destructive offline V5 copy upgrade with
+  exact legacy data and identity sequence checks before publication.
 - V6 planning candidate: verified full SQLite snapshot export and
   non-overwriting recovery into a separate database path.
 - Desktop (#157): Settings → 关于 / About — app version and license,
