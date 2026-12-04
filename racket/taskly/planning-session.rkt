@@ -29,8 +29,8 @@
       (fail "Foreign keys could not be enabled."))
     ;; Additive, unreleased v6 checkpoint upgrade; never alters v5.
     (migrate-planning-candidate! conn)
-    ;; Validate logical consistency before accepting mutations.
-    (candidate-export-v2 conn)
+    ;; Validate live consistency, not the size limits of backup exchange.
+    (candidate-validate-live! conn)
     (session conn (make-semaphore 1) #f #f 0 (make-reminder-session))))
 (define (with-session s proc)
   (call-with-semaphore (session-lock s)
