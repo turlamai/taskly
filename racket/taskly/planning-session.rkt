@@ -1,7 +1,7 @@
 #lang racket/base
 ;; Candidate-only application boundary. No Glaze/Rivet dependencies.
 ;; The session owns the connection and serializes every request.
-(require db json racket/file racket/path racket/list
+(require db json racket/file racket/path racket/list racket/vector
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
          "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string)
 (provide open-planning-session close-planning-session!
@@ -9,7 +9,8 @@
          (struct-out planning-row) (struct-out planning-state)
          (struct-out planning-detail) planning-task-detail planning-search)
 
-(struct session (conn lock closed?) #:mutable)
+(struct session (conn lock closed? undo serial) #:mutable)
+(struct deleted-task (token task plan focus) #:transparent)
 (struct planning-row (id project title completed plan completed-on priority) #:transparent)
 (struct planning-state (day tasks projects focus review) #:transparent)
 (struct planning-detail (id project title notes priority tags subtasks url due-time created-at completed plan completed-on) #:transparent)
@@ -28,7 +29,7 @@
       (fail "Foreign keys could not be enabled."))
     ;; Validate logical consistency before accepting mutations.
     (candidate-export-v2 conn)
-    (session conn (make-semaphore 1) #f)))
+    (session conn (make-semaphore 1) #f #f 0)))
 (define (with-session s proc)
   (call-with-semaphore (session-lock s)
     (lambda ()
@@ -39,6 +40,7 @@
     (lambda ()
       (unless (session-closed? s)
         (disconnect (session-conn s))
+        (set-session-undo! s #f)
         (set-session-closed?! s #t)))))
 (define (snapshot conn day view project)
   (unless (civil-day? day) (fail "Invalid planning day."))
@@ -79,7 +81,12 @@
         [(set-plan) (apply candidate-set-plan! conn args)]
         [(save-detail) (apply save-detail! conn args)]
         [(move-task) (apply candidate-move-task! conn args)]
-        [(delete-task) (apply candidate-delete-task! conn args)]
+        [(delete-task)
+         (define result (apply candidate-delete-task! conn args))
+         (when result (set-session-undo! s #f))
+         result]
+        [(delete-with-undo) (apply delete-with-undo! s conn args)]
+        [(undo-delete) (apply undo-delete! s conn args)]
         [(complete) (apply candidate-complete! conn args)]
         [(reopen) (apply candidate-reopen! conn args)]
         [(toggle-focus) (apply candidate-toggle-focus! conn args)]
@@ -100,7 +107,8 @@
          (define p (car args))
          (unless (hash? p) (fail "Expected backup object."))
          (candidate-restore-v2! conn
-           (if (equal? (hash-ref p 'version #f) 1) (legacy-backup->v2 p) p))]
+           (if (equal? (hash-ref p 'version #f) 1) (legacy-backup->v2 p) p))
+         (set-session-undo! s #f)]
         [else (fail "Unknown planning command.")]))))
 
 ;; All editable fields commit together. Completion, creation timestamp and
@@ -175,3 +183,52 @@
       (struct-copy planning-state state
                    [tasks (filter (lambda (row) (hash-has-key? selected (planning-row-id row)))
                                   (planning-state-tasks state))]))))
+
+;; Single last deletion, scoped to this session. Copy the exact SQL rows,
+;; including completion and successor IDs; never restore a whole backup
+;; over subsequent edits. Delete and restore are individually atomic.
+(define (delete-with-undo! s conn id)
+  (define token (add1 (session-serial s)))
+  (define saved
+    (call-with-transaction conn
+      (lambda ()
+        (define task (query-maybe-row conn "SELECT id,list_id,text,due_date,due_time,completed,created_at,notes,priority,tags,subtasks,url FROM tasks WHERE id=?" id))
+        (and task
+             (let ([plan (query-row conn "SELECT task_id,schedule,start_date,deadline,recurrence,anchor,completed_on,successor_id FROM task_plans WHERE task_id=?" id)]
+                   [focus (query-rows conn "SELECT day,slot,task_id FROM daily_focus WHERE task_id=? ORDER BY day,slot" id)])
+               (query-exec conn "DELETE FROM daily_focus WHERE task_id=?" id)
+               (query-exec conn "DELETE FROM task_plans WHERE task_id=?" id)
+               (query-exec conn "DELETE FROM tasks WHERE id=?" id)
+               (deleted-task token task plan focus))))))
+  (when saved
+    (set-session-serial! s token)
+    (set-session-undo! s saved))
+  (and saved token))
+(define (undo-delete! s conn token)
+  (define saved (session-undo s))
+  (cond
+    [(or (not saved) (not (equal? token (deleted-task-token saved)))) 'expired]
+    [else
+     (call-with-transaction conn
+       (lambda ()
+         (define task (vector-copy (deleted-task-task saved)))
+         (define id (vector-ref task 0))
+         (define project (vector-ref task 1))
+         ;; If the original project was deleted meanwhile, retain the task
+         ;; without resurrecting the project.
+         (unless (or (sql-null? project) (query-maybe-value conn "SELECT id FROM lists WHERE id=?" project))
+           (vector-set! task 1 sql-null))
+         (when (query-maybe-value conn "SELECT id FROM tasks WHERE id=?" id)
+           (fail "Cannot restore: task ID already exists."))
+         (apply query-exec conn "INSERT INTO tasks(id,list_id,text,due_date,due_time,completed,created_at,notes,priority,tags,subtasks,url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)" (vector->list task))
+         (apply query-exec conn "INSERT INTO task_plans(task_id,schedule,start_date,deadline,recurrence,anchor,completed_on,successor_id) VALUES(?,?,?,?,?,?,?,?)" (vector->list (deleted-task-plan saved)))
+         ;; Preserve existing choices. Restore the original slot if free;
+         ;; otherwise take a free slot, never evict a later focus choice.
+         (for ([row (in-list (deleted-task-focus saved))])
+           (define day (vector-ref row 0))
+           (define preferred (vector-ref row 1))
+           (define occupied (query-list conn "SELECT slot FROM daily_focus WHERE day=?" day))
+           (define free (for/first ([slot (in-list (cons preferred '(1 2 3)))] #:unless (member slot occupied)) slot))
+           (when free (query-exec conn "INSERT INTO daily_focus(day,slot,task_id) VALUES(?,?,?)" day free id)))))
+     (set-session-undo! s #f)
+     'restored]))

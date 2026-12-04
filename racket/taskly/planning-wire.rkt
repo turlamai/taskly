@@ -123,6 +123,12 @@
      (shape args '(id))
      (planning-command! s 'delete-project (id-field args 'id))
      (hasheq 'ok #t)]
+    [(delete-with-undo)
+     (shape args '(id))
+     (hasheq 'token (n (planning-command! s 'delete-with-undo (id-field args 'id))))]
+    [(undo-delete)
+     (shape args '(token))
+     (hasheq 'status (symbol->string (planning-command! s 'undo-delete (id-field args 'token))))]
     [(delete)
      (shape args '(id))
      (hasheq 'deleted (planning-command! s 'delete-task (id-field args 'id)))]

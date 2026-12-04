@@ -23,6 +23,8 @@ export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  let undoToken:number|null=null;
+  const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;
   const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
   try {if(!(await api.status()).enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}}
   catch(e){unavailable(String(e));return;}
@@ -49,7 +51,7 @@ export async function bootPlanning():Promise<void>{
   const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
   const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
   nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,button(tr('＋ 新建项目','＋ New project'),()=>showProject()),el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
-  workspace.append(heading,summary,searchForm,quick,daily,filters,tasks,error,status);
+  workspace.append(heading,summary,searchForm,quick,daily,filters,tasks,error,status,undo);
   shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog);
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
@@ -141,7 +143,7 @@ export async function bootPlanning():Promise<void>{
     const formError=el('p');formError.setAttribute('role','alert');formError.hidden=true;
     const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});
     const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
-    const footer=el('footer');footer.append(button(tr('删除','Delete'),()=>{if(busy||!confirm(tr('永久删除此任务？','Permanently delete this task?')))return;void run(async()=>{await api.delete(t.id);detail.close();await refresh();status.textContent=tr('任务已删除','Task deleted');});},'destructive'),cancel,save);
+    const footer=el('footer');footer.append(button(tr('删除','Delete'),()=>{if(busy)return;void run(async()=>{const result=await api.deleteWithUndo(t.id);if(result.token===null)throw new Error(tr('任务不存在','Task not found'));undoToken=result.token;undo.hidden=false;detail.close();status.textContent=tr('任务已删除，可撤销','Task deleted; undo available');await refresh();});},'destructive'),cancel,save);
     form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),field(tr('优先级','Priority'),priority),field(tr('标签（逗号分隔）','Tags (comma separated)'),tags),field(tr('链接','Link'),url),field(tr('提醒时间','Reminder time'),time),el('h3',tr('子任务','Subtasks')),subList,button(tr('＋ 子任务','＋ Subtask'),()=>addSub()),formError,footer);
     form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;void run(async()=>{
       formError.hidden=true;save.disabled=true;cancel.disabled=true;

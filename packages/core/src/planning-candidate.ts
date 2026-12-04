@@ -44,5 +44,7 @@ export const planningCandidate = {
   createProject: (name: string, area: string | null) => call<{ id: number }>('create-project', { name, area }),
   updateProject: (id: number, name: string, area: string | null) => call<{ ok: boolean }>('update-project', { id, name, area }),
   deleteProject: (id: number) => call<{ ok: boolean }>('delete-project', { id }),
+  deleteWithUndo: (id: number) => call<{ token: number | null }>('delete-with-undo', { id }),
+  undoDelete: (token: number) => call<{ status: string }>('undo-delete', { token }),
   delete: (id: number) => call<{ deleted: boolean }>('delete', { id }),
 };
