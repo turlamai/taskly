@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (https-only whitelist).
 
 ### Changed
+- V6 planning candidate (#169): skip missed recurring dates by direct civil
+  calendar calculation, retaining monthly anchors and deadline offsets.
 - Release pipeline (#80): macOS packages are Developer ID signed,
   notarized and stapled (`.app`, portable zip and DMG). A tag push without
   the signing secrets fails before packaging instead of shipping an ad-hoc

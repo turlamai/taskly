@@ -92,23 +92,40 @@
                                  (list start deadline)) string<?)])
          (and (pair? days) (car days)))))
 
-(define (advance-month date anchor)
+;; Jump directly to the first occurrence strictly after both start and
+;; today. The completion transaction must not walk years of missed dates.
+(define (next-fixed-day start today step)
+  (define elapsed (- (day-seconds today) (day-seconds start)))
+  (define periods (max 1 (add1 (quotient elapsed (* step 86400)))))
+  (add-days start (* periods step)))
+
+(define (month-index date)
   (match-define (list y m _) (parts date))
-  (define y2 (if (= m 12) (add1 y) y))
-  (define m2 (if (= m 12) 1 (add1 m)))
-  (check-day! (date-text y2 m2 (min anchor (month-days y2 m2)))))
+  (+ (* y 12) (sub1 m)))
+
+(define (anchored-month index anchor)
+  (define y (quotient index 12))
+  (define m (add1 (remainder index 12)))
+  (check-day! (date-text y m (min anchor (month-days y m)))))
+
+(define (next-monthly-day start today anchor)
+  ;; Even an early completion advances at least one month from start.
+  (define index (max (add1 (month-index start)) (month-index today)))
+  (define candidate (anchored-month index anchor))
+  (if (before-or-equal? candidate today)
+      (anchored-month (add1 index) anchor)
+      candidate))
+
 (define (next-occurrence p today)
   (validate-plan! p)
   (check-day! today)
   (match-define (task-plan schedule start deadline recurrence anchor) p)
   (if (eq? recurrence 'none)
       #f
-      (let* ([advance (case recurrence
-                        [(daily) (lambda (d) (add-days d 1))]
-                        [(weekly) (lambda (d) (add-days d 7))]
-                        [(monthly) (lambda (d) (advance-month d anchor))])]
-             [next (let loop ([d (advance start)])
-                     (if (before-or-equal? d today) (loop (advance d)) d))]
+      (let* ([next (case recurrence
+                     [(daily) (next-fixed-day start today 1)]
+                     [(weekly) (next-fixed-day start today 7)]
+                     [(monthly) (next-monthly-day start today anchor)])]
              [offset (and deadline (quotient (- (day-seconds deadline)
                                                 (day-seconds start)) 86400))])
         (validate-plan! (task-plan schedule next
