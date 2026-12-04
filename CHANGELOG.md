@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them.
 
 ### Fixed
+- V6 planning candidate: preserve valid dormant legacy reminder times in
+  migration and logical backups, without scheduling time-only reminders.
 - Windows installed app (0.1.0): started from the Start menu, `Taskly.exe`
   opened a console window that kept printing `[glaze-win-webview]` lines,
   and its window had no icon (blank title-bar and task-bar button). Both
