@@ -11,7 +11,7 @@ export type Plan = {
 };
 export type PlanningRow = {
   id: number; project: number | null; title: string;
-  completed: boolean; plan: Plan; completedOn: string | null; priority: number;
+  completed: boolean; plan: Plan; completedOn: string | null; priority: number; rank: number | null;
 };
 export type DetailDraft = {
   title: string; project: number | null; plan: Plan;
@@ -19,7 +19,7 @@ export type DetailDraft = {
   subtasks: { text: string; done: boolean }[];
   url: string | null; dueTime: string | null;
 };
-export type PlanningDetail = PlanningRow & DetailDraft & { createdAt: string };
+export type PlanningDetail = Omit<PlanningRow, 'rank'> & DetailDraft & { createdAt: string };
 export type PlanningSnapshot = {
   day: string; tasks: PlanningRow[];
   projects: { id: number; name: string; icon: string | null; color: number | null; area: string | null }[];
@@ -44,6 +44,7 @@ export const planningCandidate = {
   createProject: (name: string, area: string | null) => call<{ id: number }>('create-project', { name, area }),
   updateProject: (id: number, name: string, area: string | null) => call<{ ok: boolean }>('update-project', { id, name, area }),
   deleteProject: (id: number) => call<{ ok: boolean }>('delete-project', { id }),
+  reorder: (id: number, neighbor: number) => call<{ ok: boolean }>('reorder', { id, neighbor }),
   deleteWithUndo: (id: number) => call<{ token: number | null }>('delete-with-undo', { id }),
   undoDelete: (token: number) => call<{ status: string }>('undo-delete', { token }),
   delete: (id: number) => call<{ deleted: boolean }>('delete', { id }),

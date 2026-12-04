@@ -10,8 +10,8 @@
          (struct-out planning-detail) planning-task-detail planning-search)
 
 (struct session (conn lock closed? undo serial) #:mutable)
-(struct deleted-task (token task plan focus) #:transparent)
-(struct planning-row (id project title completed plan completed-on priority) #:transparent)
+(struct deleted-task (token task plan focus rank) #:transparent)
+(struct planning-row (id project title completed plan completed-on priority rank) #:transparent)
 (struct planning-state (day tasks projects focus review) #:transparent)
 (struct planning-detail (id project title notes priority tags subtasks url due-time created-at completed plan completed-on) #:transparent)
 (define (fail message) (raise-taskly 'validation 2 message))
@@ -27,6 +27,8 @@
     (query-exec conn "PRAGMA foreign_keys=ON")
     (unless (= (query-value conn "PRAGMA foreign_keys") 1)
       (fail "Foreign keys could not be enabled."))
+    ;; Additive, unreleased v6 checkpoint upgrade; never alters v5.
+    (migrate-planning-candidate! conn)
     ;; Validate logical consistency before accepting mutations.
     (candidate-export-v2 conn)
     (session conn (make-semaphore 1) #f #f 0)))
@@ -49,11 +51,11 @@
   (when (and (eq? view 'project) (not (exact-positive-integer? project)))
     (fail "Project view requires an ID."))
   (define tasks
-    (for/list ([row (in-list (query-rows conn "SELECT t.id,t.list_id,t.text,t.completed,p.completed_on,t.priority FROM tasks t JOIN task_plans p ON p.task_id=t.id ORDER BY t.id"))])
+    (for/list ([row (in-list (query-rows conn "SELECT t.id,t.list_id,t.text,t.completed,p.completed_on,t.priority,o.rank FROM tasks t JOIN task_plans p ON p.task_id=t.id LEFT JOIN task_order o ON o.task_id=t.id ORDER BY t.id"))])
       (define id (vector-ref row 0))
       (planning-row id (opt (vector-ref row 1)) (vector-ref row 2)
                     (= 1 (vector-ref row 3)) (candidate-plan conn id)
-                    (opt (vector-ref row 4)) (or (opt (vector-ref row 5)) 0))))
+                    (opt (vector-ref row 4)) (or (opt (vector-ref row 5)) 0) (opt (vector-ref row 6)))))
   (define visible
     (filter (lambda (t)
               (case view
@@ -81,6 +83,7 @@
         [(set-plan) (apply candidate-set-plan! conn args)]
         [(save-detail) (apply save-detail! conn args)]
         [(move-task) (apply candidate-move-task! conn args)]
+        [(reorder) (apply reorder! conn args)]
         [(delete-task)
          (define result (apply candidate-delete-task! conn args))
          (when result (set-session-undo! s #f))
@@ -195,11 +198,13 @@
         (define task (query-maybe-row conn "SELECT id,list_id,text,due_date,due_time,completed,created_at,notes,priority,tags,subtasks,url FROM tasks WHERE id=?" id))
         (and task
              (let ([plan (query-row conn "SELECT task_id,schedule,start_date,deadline,recurrence,anchor,completed_on,successor_id FROM task_plans WHERE task_id=?" id)]
-                   [focus (query-rows conn "SELECT day,slot,task_id FROM daily_focus WHERE task_id=? ORDER BY day,slot" id)])
+                   [focus (query-rows conn "SELECT day,slot,task_id FROM daily_focus WHERE task_id=? ORDER BY day,slot" id)]
+                   [rank (query-maybe-value conn "SELECT rank FROM task_order WHERE task_id=?" id)])
+               (query-exec conn "DELETE FROM task_order WHERE task_id=?" id)
                (query-exec conn "DELETE FROM daily_focus WHERE task_id=?" id)
                (query-exec conn "DELETE FROM task_plans WHERE task_id=?" id)
                (query-exec conn "DELETE FROM tasks WHERE id=?" id)
-               (deleted-task token task plan focus))))))
+               (deleted-task token task plan focus rank))))))
   (when saved
     (set-session-serial! s token)
     (set-session-undo! s saved))
@@ -222,6 +227,9 @@
            (fail "Cannot restore: task ID already exists."))
          (apply query-exec conn "INSERT INTO tasks(id,list_id,text,due_date,due_time,completed,created_at,notes,priority,tags,subtasks,url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)" (vector->list task))
          (apply query-exec conn "INSERT INTO task_plans(task_id,schedule,start_date,deadline,recurrence,anchor,completed_on,successor_id) VALUES(?,?,?,?,?,?,?,?)" (vector->list (deleted-task-plan saved)))
+         (when (and (deleted-task-rank saved)
+                    (not (query-maybe-value conn "SELECT task_id FROM task_order WHERE rank=?" (deleted-task-rank saved))))
+           (query-exec conn "INSERT INTO task_order(task_id,rank) VALUES(?,?)" id (deleted-task-rank saved)))
          ;; Preserve existing choices. Restore the original slot if free;
          ;; otherwise take a free slot, never evict a later focus choice.
          (for ([row (in-list (deleted-task-focus saved))])
@@ -232,3 +240,19 @@
            (when free (query-exec conn "INSERT INTO daily_focus(day,slot,task_id) VALUES(?,?,?)" day free id)))))
      (set-session-undo! s #f)
      'restored]))
+
+;; Global relative order, projected into each view. Reorder two adjacent
+;; visible tasks by exchanging their positions in the global sequence;
+;; unseen tasks retain their positions. Serialize and validate on the server.
+(define (reorder! conn id neighbor)
+  (unless (and (exact-positive-integer? id) (exact-positive-integer? neighbor) (not (= id neighbor)))
+    (fail "Invalid manual reorder."))
+  (call-with-transaction conn
+    (lambda ()
+      (define ids (query-list conn "SELECT t.id FROM tasks t LEFT JOIN task_order o ON o.task_id=t.id ORDER BY o.rank IS NULL,o.rank,t.id"))
+      (unless (and (member id ids) (member neighbor ids)) (fail "Task no longer exists."))
+      (define next (map (lambda (v) (cond [(= v id) neighbor] [(= v neighbor) id] [else v])) ids))
+      (query-exec conn "DELETE FROM task_order")
+      (for ([v (in-list next)] [rank (in-naturals 1)])
+        (query-exec conn "INSERT INTO task_order(task_id,rank) VALUES(?,?)" v rank))
+      (void))))

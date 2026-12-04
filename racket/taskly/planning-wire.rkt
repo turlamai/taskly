@@ -39,7 +39,7 @@
           'tasks (for/list ([t (in-list (planning-state-tasks s))])
                    (hasheq 'id (planning-row-id t) 'project (n (planning-row-project t))
                            'title (planning-row-title t) 'completed (planning-row-completed t)
-                           'priority (planning-row-priority t)
+                           'priority (planning-row-priority t) 'rank (n (planning-row-rank t))
                            'plan (plan->json (planning-row-plan t))
                            'completedOn (n (planning-row-completed-on t))))
           'projects (for/list ([p (in-list (planning-state-projects s))])
@@ -122,6 +122,10 @@
     [(delete-project)
      (shape args '(id))
      (planning-command! s 'delete-project (id-field args 'id))
+     (hasheq 'ok #t)]
+    [(reorder)
+     (shape args '(id neighbor))
+     (planning-command! s 'reorder (id-field args 'id) (id-field args 'neighbor))
      (hasheq 'ok #t)]
     [(delete-with-undo)
      (shape args '(id))

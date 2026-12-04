@@ -41,7 +41,8 @@
         ;; SQLite user_version participates in the transaction. A failed
         ;; migration must leave schema and version at v5 together.
         (query-exec conn "PRAGMA user_version = 6")]
-       [else (fail "Planning migration requires a v5 candidate.")]))))
+       [else (fail "Planning migration requires a v5 candidate.")])
+     (query-exec conn "CREATE TABLE IF NOT EXISTS task_order (task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, rank INTEGER NOT NULL CHECK(rank>0))"))))
 
 (define (candidate-plan conn id)
   (require-v6 conn)
@@ -218,6 +219,7 @@
        [else
         ;; Keep predecessor successor IDs as historical tombstones: replay
         ;; must never recreate an explicitly deleted successor.
+        (query-exec conn "DELETE FROM task_order WHERE task_id=?" id)
         (query-exec conn "DELETE FROM daily_focus WHERE task_id=?" id)
         (query-exec conn "DELETE FROM task_plans WHERE task_id=?" id)
         (query-exec conn "DELETE FROM tasks WHERE id=?" id)

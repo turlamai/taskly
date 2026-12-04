@@ -44,7 +44,7 @@ export async function bootPlanning():Promise<void>{
   const searchSubmit=el('button',tr('搜索','Search'));searchSubmit.type='submit';
   const clearSearch=button(tr('清除','Clear'),()=>void run(async()=>{search.value='';query='';await refresh();}));
   searchForm.append(search,searchSubmit,clearSearch);
-  const sorting=el('select');for(const [v,name] of [['default',tr('默认排序','Default order')],['priority',tr('优先级','Priority')],['date',tr('日期','Date')]] as const){const o=el('option',name);o.value=v;sorting.append(o);}
+  const sorting=el('select');for(const [v,name] of [['default',tr('默认排序','Default order')],['manual',tr('手动排序','Manual order')],['priority',tr('优先级','Priority')],['date',tr('日期','Date')]] as const){const o=el('option',name);o.value=v;sorting.append(o);}
   filters.append(field(tr('排序','Sort'),sorting));
   const tasks=el('div'),error=el('p');error.setAttribute('role','alert');error.hidden=true;
   const projectDialog=el('dialog');projectDialog.setAttribute('aria-label',tr('项目管理','Manage project'));
@@ -91,6 +91,7 @@ export async function bootPlanning():Promise<void>{
     const ordered=[...snap.tasks];
     const dateKey=(t:PlanningRow)=>[t.plan.start,t.plan.deadline].filter((x):x is string=>!!x&&x>snap.day).sort()[0]??t.plan.deadline??t.plan.start??'9999-12-31';
     ordered.sort((a,b)=>{
+      if(sorting.value==='manual'&&view!=='logbook'&&!query)return (a.rank??Number.MAX_SAFE_INTEGER)-(b.rank??Number.MAX_SAFE_INTEGER)||a.id-b.id;
       if(sorting.value==='priority'&&a.priority!==b.priority)return b.priority-a.priority;
       if(view==='logbook'&&!query)return (b.completedOn??'').localeCompare(a.completedOn??'')||b.id-a.id;
       if(sorting.value==='date'||view==='upcoming'||view==='today')return dateKey(a).localeCompare(dateKey(b))||a.id-b.id;
@@ -104,7 +105,7 @@ export async function bootPlanning():Promise<void>{
     for(const name of order){
       const rows=groups.get(name);if(!rows?.length)continue;
       const section=el('section',undefined,'task-section');section.append(el('h2',name));
-      for(const t of rows){
+      for(const [i,t] of rows.entries()){
         const row=el('div',undefined,'task-line'+(t.completed?' done':''));
         const check=button(t.completed?'✓':'○',()=>void run(async()=>{
           if(t.completed){const result=await api.reopen(t.id);if(result.status==='locked')throw new Error(tr('重复记录不可恢复。','Recurring history cannot be reopened.'));}
@@ -118,6 +119,12 @@ export async function bootPlanning():Promise<void>{
         if((!query&&view==='today'&&!t.completed)||snap.focus.includes(t.id)){const focused=snap.focus.includes(t.id);const star=button(focused?'★':'☆',()=>void run(async()=>{
           const result=await api.focus(t.id,day());await refresh();if(result.status==='full')throw new Error(tr('最多三项今日重点。','Choose at most three focus tasks.'));if(result.status==='ineligible')throw new Error(tr('任务不属于今天。','Task is not eligible for Today.'));
         }),'focus-toggle');star.setAttribute('aria-pressed',String(focused));star.setAttribute('aria-label',tr('今日重点：','Focus: ')+t.title);row.append(star);}
+        if(sorting.value==='manual'&&!query&&view!=='logbook'){
+          const reorder=el('div',undefined,'reorder');
+          for(const [offset,glyph,name] of [[-1,'↑',tr('上移','Move up')],[1,'↓',tr('下移','Move down')]] as const){
+            const other=rows[i+offset];const b=button(glyph,()=>void run(async()=>{if(other){await api.reorder(t.id,other.id);await refresh();}}));b.disabled=!other;b.setAttribute('aria-label',name+': '+t.title);reorder.append(b);
+          }row.append(reorder);
+        }
         section.append(row);
       }
       tasks.append(section);
