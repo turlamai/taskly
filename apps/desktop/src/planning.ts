@@ -24,7 +24,7 @@ export async function bootPlanning():Promise<void>{
   document.body.replaceChildren();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   let undoToken:number|null=null;
-  const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;
+  const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;undo.id='planningUndo';
   const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
   try {if(!(await api.status()).enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}}
   catch(e){unavailable(String(e));return;}
@@ -35,8 +35,8 @@ export async function bootPlanning():Promise<void>{
   const summary=el('p');summary.id='summary';
   const views=el('div'),projects=el('div'),mobile=el('nav',undefined,'compact-nav');
   const quick=el('form',undefined,'quick-form'),capture=input('text','');
-  capture.placeholder=tr('＋ 添加任务…','＋ Add task…');capture.required=true;capture.maxLength=1000;capture.setAttribute('aria-label',tr('快速添加任务','Quick add'));
-  const add=el('button',tr('添加','Add'));add.type='submit';quick.append(capture,add);
+  capture.id='planningCapture';capture.placeholder=tr('＋ 添加任务…','＋ Add task…');capture.required=true;capture.maxLength=1000;capture.setAttribute('aria-label',tr('快速添加任务','Quick add'));
+  const add=el('button',tr('添加','Add'));add.id='planningAdd';add.type='submit';quick.append(capture,add);
   const daily=el('section');daily.id='daily';
   const filters=el('div');filters.id='filter';
   const searchForm=el('form',undefined,'quick-form'),search=input('search','');
@@ -106,7 +106,7 @@ export async function bootPlanning():Promise<void>{
       const rows=groups.get(name);if(!rows?.length)continue;
       const section=el('section',undefined,'task-section');section.append(el('h2',name));
       for(const [i,t] of rows.entries()){
-        const row=el('div',undefined,'task-line'+(t.completed?' done':''));
+        const row=el('div',undefined,'task-line'+(t.completed?' done':''));row.dataset.taskId=String(t.id);
         const check=button(t.completed?'✓':'○',()=>void run(async()=>{
           if(t.completed){const result=await api.reopen(t.id);if(result.status==='locked')throw new Error(tr('重复记录不可恢复。','Recurring history cannot be reopened.'));}
           else await api.complete(t.id,day());
@@ -136,10 +136,10 @@ export async function bootPlanning():Promise<void>{
   });});
   function showDetail(t:PlanningDetail){
     detail.replaceChildren();const form=el('form');const title=input('text',t.title);title.required=true;title.maxLength=1000;
-    const notes=el('textarea');notes.value=t.notes??'';
+    title.name='title';const notes=el('textarea');notes.name='notes';notes.value=t.notes??'';
     const schedule=el('select');for(const v of ['inbox','anytime','someday','dated'] as const){const o=el('option',v==='dated'?tr('指定日期','Scheduled'):label(v));o.value=v;schedule.append(o);}schedule.value=t.plan.schedule;
     const start=input('date',t.plan.start??''),deadline=input('date',t.plan.deadline??'');
-    const repeat=el('select');for(const v of ['none','daily','weekly','monthly']){const o=el('option',v);o.value=v;repeat.append(o);}repeat.value=t.plan.recurrence;
+    const repeat=el('select');for(const v of ['none','daily','weekly','monthly']){const o=el('option',v);o.value=v;repeat.append(o);}repeat.value=t.plan.recurrence;repeat.name='repeat';start.name='start';deadline.name='deadline';
     const projectInput=el('select');const none=el('option',tr('无项目','No project'));none.value='';projectInput.append(none);
     for(const p of state?.projects??[]){const o=el('option',p.name);o.value=String(p.id);projectInput.append(o);}projectInput.value=t.project===null?'':String(t.project);
     const priority=el('select');for(const [i,name] of [tr('无','None'),tr('低','Low'),tr('中','Medium'),tr('高','High')].entries()){const o=el('option',name);o.value=String(i);priority.append(o);}priority.value=String(t.priority);
@@ -150,7 +150,7 @@ export async function bootPlanning():Promise<void>{
     const formError=el('p');formError.setAttribute('role','alert');formError.hidden=true;
     const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});
     const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
-    const footer=el('footer');footer.append(button(tr('删除','Delete'),()=>{if(busy)return;void run(async()=>{const result=await api.deleteWithUndo(t.id);if(result.token===null)throw new Error(tr('任务不存在','Task not found'));undoToken=result.token;undo.hidden=false;detail.close();status.textContent=tr('任务已删除，可撤销','Task deleted; undo available');await refresh();});},'destructive'),cancel,save);
+    const footer=el('footer');const remove=button(tr('删除','Delete'),()=>{if(busy)return;void run(async()=>{const result=await api.deleteWithUndo(t.id);if(result.token===null)throw new Error(tr('任务不存在','Task not found'));undoToken=result.token;undo.hidden=false;detail.close();status.textContent=tr('任务已删除，可撤销','Task deleted; undo available');await refresh();});},'destructive');remove.id='planningDelete';footer.append(remove,cancel,save);
     form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),field(tr('优先级','Priority'),priority),field(tr('标签（逗号分隔）','Tags (comma separated)'),tags),field(tr('链接','Link'),url),field(tr('提醒时间','Reminder time'),time),el('h3',tr('子任务','Subtasks')),subList,button(tr('＋ 子任务','＋ Subtask'),()=>addSub()),formError,footer);
     form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;void run(async()=>{
       formError.hidden=true;save.disabled=true;cancel.disabled=true;
@@ -184,5 +184,8 @@ export async function bootPlanning():Promise<void>{
     review.append(button(tr('完成','Done'),()=>review.close()));review.showModal();
   }
   await run(refresh);
+  if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
+    const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day());
+  }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open)void run(refresh);});
 }
