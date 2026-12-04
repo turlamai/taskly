@@ -37,11 +37,12 @@ export async function bootPlanning():Promise<void>{
   const add=el('button',tr('添加','Add'));add.type='submit';quick.append(capture,add);
   const daily=el('section');daily.id='daily';
   const tasks=el('div'),error=el('p');error.setAttribute('role','alert');error.hidden=true;
+  const projectDialog=el('dialog');projectDialog.setAttribute('aria-label',tr('项目管理','Manage project'));
   const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
   const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
-  nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
+  nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,button(tr('＋ 新建项目','＋ New project'),()=>showProject()),el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
   workspace.append(heading,summary,quick,daily,tasks,error,status);
-  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review);
+  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog);
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false;
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
   async function refresh(){state=await api.snapshot(day(),view,project);render();}
@@ -54,7 +55,7 @@ export async function bootPlanning():Promise<void>{
     const previous=view,old=project;view=next;project=id;
     try{await refresh();}catch(e){view=previous;project=old;throw e;}
   });
-  function navButton(v:PlanningView,id:number|null=null,name=label(v)){
+  function navButton(v:PlanningView,id:number|null=null,name:string=label(v)){
     const b=button(name,()=>selectView(v,id),'nav-button');
     if(view===v&&project===id)b.setAttribute('aria-current','page');
     return b;
@@ -66,7 +67,7 @@ export async function bootPlanning():Promise<void>{
     projects.replaceChildren();
     const areas=new Map<string,typeof snap.projects>();
     for(const p of snap.projects){const a=p.area??tr('未分组','Ungrouped');areas.set(a,[...(areas.get(a)??[]),p]);}
-    for(const [a,ps] of areas){projects.append(el('div',a,'area-name'));for(const p of ps)projects.append(navButton('project',p.id,p.name));}
+    for(const [a,ps] of areas){projects.append(el('div',a,'area-name'));for(const p of ps){const row=el('div');row.append(navButton('project',p.id,p.name),button(tr('编辑','Edit'),()=>showProject(p)));projects.append(row);}}
     mobile.replaceChildren(...(['inbox','today','upcoming','all'] as PlanningView[]).map(v=>navButton(v)));
     heading.textContent=view==='project'?snap.projects.find(p=>p.id===project)?.name??label(view):label(view);
     summary.textContent=tr('任务 ','Tasks: ')+snap.tasks.length;
@@ -94,8 +95,8 @@ export async function bootPlanning():Promise<void>{
         const open=button('',()=>void run(async()=>showDetail(await api.detail(t.id))),'task-open');
         open.append(el('span',t.title,'task-name'),el('span',[t.plan.start,t.plan.deadline,t.plan.recurrence!=='none'?t.plan.recurrence:null].filter(Boolean).join(' · '),'meta-text'));
         row.append(check,open);
-        if(view==='today'&&!t.completed){const focused=snap.focus.includes(t.id);const star=button(focused?'★':'☆',()=>void run(async()=>{
-          const result=await api.focus(t.id,day());await refresh();if(result.status==='full')throw new Error(tr('最多三项今日重点。','Choose at most three focus tasks.'));
+        if((view==='today'&&!t.completed)||snap.focus.includes(t.id)){const focused=snap.focus.includes(t.id);const star=button(focused?'★':'☆',()=>void run(async()=>{
+          const result=await api.focus(t.id,day());await refresh();if(result.status==='full')throw new Error(tr('最多三项今日重点。','Choose at most three focus tasks.'));if(result.status==='ineligible')throw new Error(tr('任务不属于今天。','Task is not eligible for Today.'));
         }),'focus-toggle');star.setAttribute('aria-pressed',String(focused));star.setAttribute('aria-label',tr('今日重点：','Focus: ')+t.title);row.append(star);}
         section.append(row);
       }
@@ -114,23 +115,37 @@ export async function bootPlanning():Promise<void>{
     const repeat=el('select');for(const v of ['none','daily','weekly','monthly']){const o=el('option',v);o.value=v;repeat.append(o);}repeat.value=t.plan.recurrence;
     const projectInput=el('select');const none=el('option',tr('无项目','No project'));none.value='';projectInput.append(none);
     for(const p of state?.projects??[]){const o=el('option',p.name);o.value=String(p.id);projectInput.append(o);}projectInput.value=t.project===null?'':String(t.project);
+    const priority=el('select');for(const [i,name] of [tr('无','None'),tr('低','Low'),tr('中','Medium'),tr('高','High')].entries()){const o=el('option',name);o.value=String(i);priority.append(o);}priority.value=String(t.priority);
+    const tags=input('text',t.tags.join(', ')),url=input('text',t.url??''),time=input('time',t.dueTime??'');
+    const subList=el('div');const subRows:{text:HTMLInputElement;done:HTMLInputElement;row:HTMLElement}[]=[];
+    function addSub(value='',checked=false){const row=el('div',undefined,'task-line'),text=input('text',value),done=input('checkbox','');done.checked=checked;done.setAttribute('aria-label',tr('子任务完成','Subtask completed'));text.setAttribute('aria-label',tr('子任务标题','Subtask title'));text.maxLength=500;const entry={text,done,row};subRows.push(entry);row.append(done,text,button(tr('移除','Remove'),()=>{subRows.splice(subRows.indexOf(entry),1);row.remove();}));subList.append(row);}
+    for(const sub of t.subtasks)addSub(sub.text,sub.done);
     const formError=el('p');formError.setAttribute('role','alert');formError.hidden=true;
     const cancel=button(tr('取消','Cancel'),()=>{if(!busy)detail.close();});
     const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
     const footer=el('footer');footer.append(cancel,save);
-    form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),formError,footer);
+    form.append(el('h2',tr('任务详情','Task details')),field(tr('标题','Title'),title),field(tr('备注','Notes'),notes),field(tr('项目','Project'),projectInput),field(tr('安排','Schedule'),schedule),field(tr('开始日期','Start'),start),field(tr('截止日期','Deadline'),deadline),field(tr('重复','Repeat'),repeat),field(tr('优先级','Priority'),priority),field(tr('标签（逗号分隔）','Tags (comma separated)'),tags),field(tr('链接','Link'),url),field(tr('提醒时间','Reminder time'),time),el('h3',tr('子任务','Subtasks')),subList,button(tr('＋ 子任务','＋ Subtask'),()=>addSub()),formError,footer);
     form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;void run(async()=>{
       formError.hidden=true;save.disabled=true;cancel.disabled=true;
       try{
         const p:Plan={schedule:schedule.value as Plan['schedule'],start:schedule.value==='dated'?start.value||null:null,deadline:deadline.value||null,recurrence:repeat.value as Plan['recurrence'],anchor:null};
         if(p.recurrence==='monthly'&&p.start)p.anchor=t.plan.start===p.start&&t.plan.recurrence==='monthly'?t.plan.anchor:Number(p.start.slice(8,10));
-        const draft:DetailDraft={title:title.value,notes:notes.value||null,project:projectInput.value?Number(projectInput.value):null,plan:p,priority:t.priority,tags:t.tags,subtasks:t.subtasks,url:t.url,dueTime:p.deadline?t.dueTime:null};
+        const draft:DetailDraft={title:title.value,notes:notes.value||null,project:projectInput.value?Number(projectInput.value):null,plan:p,priority:Number(priority.value),tags:tags.value===t.tags.join(', ')?t.tags:tags.value.split(',').map(v=>v.trim()).filter(Boolean),subtasks:subRows.map(v=>({text:v.text.value,done:v.done.checked})),url:url.value||null,dueTime:time.value||null};
         await api.save(t.id,draft);detail.close();await refresh();status.textContent=tr('已保存','Saved');
       }catch(e){formError.textContent=e instanceof Error?e.message:String(e);formError.hidden=false;}
       finally{save.disabled=false;cancel.disabled=false;}
     });});
     detail.append(form);detail.showModal();title.focus();
   }
+  function showProject(p?:PlanningSnapshot['projects'][number]){
+    if(busy)return;projectDialog.replaceChildren();const form=el('form');const name=input('text',p?.name??''),area=input('text',p?.area??'');name.required=true;name.maxLength=100;area.maxLength=100;
+    const err=el('p');err.setAttribute('role','alert');err.hidden=true;const save=el('button',tr('保存','Save'),'primary-action');save.type='submit';
+    const cancel=button(tr('取消','Cancel'),()=>{if(!busy)projectDialog.close();});const footer=el('footer');footer.append(cancel,save);
+    form.append(el('h2',p?tr('编辑项目','Edit project'):tr('新建项目','New project')),field(tr('名称','Name'),name),field(tr('领域','Area'),area),err,footer);
+    if(p)footer.prepend(button(tr('删除项目','Delete project'),()=>{if(!confirm(tr('删除项目？任务将保留。','Delete project? Tasks will be retained.')))return;void run(async()=>{try{await api.deleteProject(p.id);if(project===p.id){view='inbox';project=null;}projectDialog.close();await refresh();}catch(e){err.textContent=String(e);err.hidden=false;}});},'destructive'));
+    form.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{try{if(p)await api.updateProject(p.id,name.value,area.value.trim()||null);else await api.createProject(name.value,area.value.trim()||null);projectDialog.close();await refresh();}catch(e){err.textContent=String(e);err.hidden=false;}});});projectDialog.append(form);projectDialog.showModal();name.focus();
+  }
+  projectDialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
   detail.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
   async function openReview(){
     const snap=await api.snapshot(day(),'all');review.replaceChildren(el('h2',tr('回顾今天','Review today')));
@@ -141,5 +156,5 @@ export async function bootPlanning():Promise<void>{
     review.append(button(tr('完成','Done'),()=>review.close()));review.showModal();
   }
   await run(refresh);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open)void run(refresh);});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open)void run(refresh);});
 }

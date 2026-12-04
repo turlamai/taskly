@@ -108,6 +108,17 @@
     [(focus)
      (shape args '(id day))
      (hasheq 'status (symbol->string (planning-command! s 'toggle-focus (day-field args) (id-field args 'id))))]
+    [(create-project)
+     (shape args '(name area))
+     (hasheq 'id (planning-command! s 'create-project (field args 'name) (o (field args 'area))))]
+    [(update-project)
+     (shape args '(id name area))
+     (planning-command! s 'update-project (id-field args 'id) (field args 'name) (o (field args 'area)))
+     (hasheq 'ok #t)]
+    [(delete-project)
+     (shape args '(id))
+     (planning-command! s 'delete-project (id-field args 'id))
+     (hasheq 'ok #t)]
     [(delete)
      (shape args '(id))
      (hasheq 'deleted (planning-command! s 'delete-task (id-field args 'id)))]

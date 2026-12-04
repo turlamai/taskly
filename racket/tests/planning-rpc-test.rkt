@@ -20,7 +20,11 @@
    (define id #f)
    (dynamic-wind void
     (lambda ()
-      (define created (rpc s "create" (hasheq 'title "Draft" 'plan plan 'project 'null)))
+      (define project (hash-ref (rpc s "create-project" (hasheq 'name "Launch" 'area "Work")) 'id))
+      (check-equal? (rpc s "update-project" (hasheq 'id project 'name "Release" 'area "Engineering")) (hasheq 'ok #t))
+      (define created (rpc s "create" (hasheq 'title "Draft" 'plan plan 'project project)))
+      (check-equal? (rpc s "delete-project" (hasheq 'id project)) (hasheq 'ok #t))
+      (check-equal? (hash-ref (rpc s "detail" (hasheq 'id (hash-ref created 'id))) 'project) 'null)
       (set! id (hash-ref created 'id))
       (define draft (hasheq 'title "Release" 'project 'null 'plan plan 'notes "note"
                             'priority 2 'tags '("work") 'subtasks '() 'url 'null 'dueTime 'null))

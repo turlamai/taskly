@@ -40,5 +40,8 @@ export const planningCandidate = {
   complete: (id: number, day: string) => call<{ successorId: number | null }>('complete', { id, day }),
   reopen: (id: number) => call<{ status: string }>('reopen', { id }),
   focus: (id: number, day: string) => call<{ status: string }>('focus', { id, day }),
+  createProject: (name: string, area: string | null) => call<{ id: number }>('create-project', { name, area }),
+  updateProject: (id: number, name: string, area: string | null) => call<{ ok: boolean }>('update-project', { id, name, area }),
+  deleteProject: (id: number) => call<{ ok: boolean }>('delete-project', { id }),
   delete: (id: number) => call<{ deleted: boolean }>('delete', { id }),
 };
