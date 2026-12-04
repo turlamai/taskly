@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 planning candidate: opt-in persistent database selection with
+  validated restart and rollback on selection-file publication failure.
 - V6 planning candidate: validated database session switching with
   generation-guarded requests and stale-operation rejection.
 - V6 planning candidate: non-destructive offline V5 copy upgrade with
