@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 planning candidate: verified full SQLite snapshot export and
+  non-overwriting recovery into a separate database path.
 - Desktop (#157): Settings → 关于 / About — app version and license,
   links to the website, manual, changelog and issue tracker, a manual
   检查更新 / Check for Updates action, the 自动检查更新 toggle and a
