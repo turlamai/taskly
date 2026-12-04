@@ -29,7 +29,10 @@ export type PlanningSnapshot = {
 export type PlanningView = 'all' | 'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'project';
 const call = <T>(method: string, args: object): Promise<T> =>
   apiPost<T>('api/host/planning_candidate', { method, args });
+export type PlanningReminder = { token: string; kind: 'summary' | 'task'; count: number; task: { id: number; title: string; deadline: string; dueTime: string | null } | null };
 export const planningCandidate = {
+  reminders: (startup: boolean) => call<PlanningReminder[]>('reminders', { startup }),
+  acknowledgeReminder: (token: string, phase: 'attempted' | 'delivered' | 'failed') => call<{ ok: boolean }>('reminder-ack', { token, phase }),
   status: () => call<{ enabled: boolean }>('status', {}),
   snapshot: (day: string, view: PlanningView, project: number | null = null) =>
     call<PlanningSnapshot>('snapshot', { day, view, project }),

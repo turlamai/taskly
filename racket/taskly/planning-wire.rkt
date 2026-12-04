@@ -2,7 +2,7 @@
 ;; Explicit JSON DTOs shared by future Glaze and Rivet adapters. Not a
 ;; registered RPC endpoint; session ownership and authorization stay in host.
 (require racket/match racket/list "planning.rkt" "planning-session.rkt"
-         "planning-store.rkt" "model.rkt" "errors.rkt")
+         "planning-store.rkt" "model.rkt" "errors.rkt" "reminder.rkt" "clock.rkt")
 (provide plan->json json->plan detail->json snapshot->json
          planning-json-read planning-json-save! planning-rpc/json)
 (define (bad msg) (raise-taskly 'validation 2 msg))
@@ -79,6 +79,17 @@
   d)
 (define (planning-rpc/json s method args)
   (case (if (string? method) (string->symbol method) method)
+    [(reminders)
+     (shape args '(startup))
+     (define now (now-seconds))
+     (for/list ([r (in-list (planning-reminders! s (field args 'startup) #:now-date (local-date-string now) #:now-time (local-time-string now)))])
+       (define task (reminder-decision-task r))
+       (hasheq 'token (reminder-decision-token r) 'kind (reminder-decision-kind r) 'count (reminder-decision-count r)
+               'task (if task (hasheq 'id (task-item-id task) 'title (task-item-text task)
+                                       'deadline (task-item-due-date task) 'dueTime (n (task-item-due-time task))) 'null)))]
+    [(reminder-ack)
+     (shape args '(token phase))
+     (hasheq 'ok (planning-reminder-ack! s (field args 'token) (field args 'phase)))]
     [(snapshot)
      (shape args '(day view project))
      (define view (field args 'view))

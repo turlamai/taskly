@@ -248,3 +248,7 @@ Starting SHA 3209c65168a4775f7fb94de92eeb8cc4f46145f1; policy blobs 5d51e402da8b
 ### Candidate acceptance extension
 
 Starting SHA 751656716fa5e99fe45b8320349f21884d8ab938; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Previous candidate CI queued at start. Extended required real-window journey with global notes search including completed history, clearing the search, persistent manual order through actual move controls, and cancel without persistence. Stable semantic DOM selectors are used by the harness; no mutation via verification RPC. Existing gates retained. No new runtime feature or production migration; actual window results and visual comparison remain pending.
+
+### Candidate shared reminder policy
+
+Starting SHA 53765116e9d8de7e2940cfb11551969631215917; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Reused reminder.rkt for V6 session due-task projection, startup summary, emission deduplication and acknowledgement phases. Candidate JSON poll uses one server clock sample; TS client exposes poll and acknowledgement. Tests cover timed eligibility, completed exclusion, recurring successor, deduplication and restore reset. No OS notification delivery or background polling implemented in this slice; existing V5 remains unchanged. Previous CI queued at start; real-window and visual gates remain open.

@@ -3,13 +3,13 @@
 ;; The session owns the connection and serializes every request.
 (require db json racket/file racket/path racket/list racket/vector
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
-         "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string)
+         "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string)
 (provide open-planning-session close-planning-session!
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
-         (struct-out planning-detail) planning-task-detail planning-search)
+         (struct-out planning-detail) planning-task-detail planning-search planning-reminders! planning-reminder-ack!)
 
-(struct session (conn lock closed? undo serial) #:mutable)
+(struct session (conn lock closed? undo serial reminders) #:mutable)
 (struct deleted-task (token task plan focus rank) #:transparent)
 (struct planning-row (id project title completed plan completed-on priority rank) #:transparent)
 (struct planning-state (day tasks projects focus review) #:transparent)
@@ -31,7 +31,7 @@
     (migrate-planning-candidate! conn)
     ;; Validate logical consistency before accepting mutations.
     (candidate-export-v2 conn)
-    (session conn (make-semaphore 1) #f #f 0)))
+    (session conn (make-semaphore 1) #f #f 0 (make-reminder-session))))
 (define (with-session s proc)
   (call-with-semaphore (session-lock s)
     (lambda ()
@@ -111,7 +111,8 @@
          (unless (hash? p) (fail "Expected backup object."))
          (candidate-restore-v2! conn
            (if (equal? (hash-ref p 'version #f) 1) (legacy-backup->v2 p) p))
-         (set-session-undo! s #f)]
+         (set-session-undo! s #f)
+         (set-session-reminders! s (make-reminder-session))]
         [else (fail "Unknown planning command.")]))))
 
 ;; All editable fields commit together. Completion, creation timestamp and
@@ -256,3 +257,27 @@
       (for ([v (in-list next)] [rank (in-naturals 1)])
         (query-exec conn "INSERT INTO task_order(task_id,rank) VALUES(?,?)" v rank))
       (void))))
+
+;; Reuse the existing product reminder policy rather than fork eligibility
+;; and delivery lifecycle for V6. Wire callers use a single clock sample.
+(define (planning-reminders! s startup?
+                            #:now-date [day (local-date-string)]
+                            #:now-time [time (local-time-string)])
+  (unless (and (boolean? startup?) (civil-day? day) (string? time)
+               (regexp-match? #px"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" time))
+    (fail "Invalid reminder poll."))
+  (with-session s
+    (lambda (conn)
+      (define tasks
+        (for/list ([row (in-list (query-rows conn "SELECT t.id,t.list_id,t.text,p.deadline,t.due_time,t.created_at FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.completed=0 AND p.deadline IS NOT NULL ORDER BY t.id"))])
+          (task-item (vector-ref row 0) (opt (vector-ref row 1))
+                     (vector-ref row 2) (vector-ref row 3) (opt (vector-ref row 4))
+                     #f (vector-ref row 5) #f #f 0 '() '() #f)))
+      (reminder-session-decide! (session-reminders s) tasks startup?
+                                #:now-date day #:now-time time))))
+(define (planning-reminder-ack! s token phase)
+  (unless (and (string? token) (member phase '("attempted" "delivered" "failed")))
+    (fail "Invalid reminder acknowledgement."))
+  (with-session s
+    (lambda (_)
+      (reminder-session-acknowledge! (session-reminders s) token phase))))
