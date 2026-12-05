@@ -101,3 +101,22 @@
 (check-equal? (rpc/json "close_database" (hasheq)) 'null)
 
 (displayln "adapter contract test: all checks passed")
+;; The actual host acceptance handlers must be disabled unless the
+;; explicit test gate is set to exactly 1. A procedure value is truthy.
+(require (submod "../main.rkt" e2e-test))
+(parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+  (define gate-dir (make-temporary-file "taskly-e2e-gate-~a" 'directory))
+  (define target (path->string (build-path gate-dir "forbidden.txt")))
+  (dynamic-wind void
+    (lambda ()
+      (for ([value (in-list '("" "0" "true"))])
+        (putenv "TASKLY_E2E" value)
+        (check-exn exn:fail? host-e2e-state)
+        (check-exn exn:fail? (lambda () (host-e2e-report! "disabled" #t "forbidden")))
+        (check-exn exn:fail? (lambda () (host-e2e-fs "write" target "forbidden")))
+        (check-false (file-exists? target)))
+      (putenv "TASKLY_E2E" "1")
+      (check-true (hash-ref (host-e2e-state) 'enabled))
+      (check-true (hash-ref (host-e2e-fs "write" target "allowed") 'exists))
+      (check-equal? (file->string target) "allowed"))
+    (lambda () (delete-directory/files gate-dir))))
