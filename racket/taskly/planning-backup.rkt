@@ -129,7 +129,6 @@
     (check (and (id? id) (or (eq? project 'null) (hash-has-key? li project))
                 (bounded-text? title max-task-text-length)
                 (nullable? civil-day? due) (nullable? time? time)
-                (or (eq? time 'null) (not (eq? due 'null)))
                 (memv done '(0 1)) (text? created)
                 (nullable? string? notes) (nullable? (lambda (x) (memv x '(0 1 2 3))) priority)
                 (json-column? tags tag?) (json-column? subtasks sub?)

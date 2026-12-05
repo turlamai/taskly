@@ -149,14 +149,22 @@
   (define clean-url (validate-task-url! url))
   (unless (or (not notes) (string? notes)) (fail "Notes must be text."))
   (unless (or (not time)
-              (and (task-plan-deadline plan) (string? time)
+              (and (string? time)
                    (regexp-match? #px"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" time)))
-    (fail "A reminder time requires a deadline and valid HH:mm."))
+    (fail "A reminder time requires valid HH:mm."))
   (unless (or (not project) (exact-positive-integer? project))
     (fail "Invalid project ID."))
   (call-with-transaction conn
     (lambda ()
-      (detail conn id)
+      (define previous (detail conn id))
+      ;; V5 --clear-due intentionally preserved due_time. Permit an
+      ;; unchanged dormant legacy value during unrelated detail edits,
+      ;; but never create a new time-only reminder or retain a time when
+      ;; explicitly clearing an existing deadline.
+      (when (and time (not (task-plan-deadline plan))
+                 (not (and (not (task-plan-deadline (planning-detail-plan previous)))
+                           (equal? time (planning-detail-due-time previous)))))
+        (fail "A reminder time requires a deadline."))
       (when (and project (not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" project)))
         (fail "Project not found."))
       (query-exec conn "UPDATE tasks SET text=?,list_id=?,due_date=?,due_time=?,notes=?,priority=?,tags=?,subtasks=?,url=? WHERE id=?"

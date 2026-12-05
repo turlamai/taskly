@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (https-only whitelist).
 
 ### Changed
+- V6 development Glaze workspace: bind candidate requests to the
+  validated database manager generation instead of a raw session.
+- V6 planning candidate (#169): skip missed recurring dates by direct civil
+  calendar calculation, retaining monthly anchors and deadline offsets.
 - Release pipeline (#80): macOS packages are Developer ID signed,
   notarized and stapled (`.app`, portable zip and DMG). A tag push without
   the signing secrets fails before packaging instead of shipping an ad-hoc
@@ -44,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them.
 
 ### Fixed
+- Shared date parsing: mixed-case AM/PM and day modifiers recognized by
+  quick add now parse consistently in the CLI and desktop core.
+- V6 planning candidate: preserve valid dormant legacy reminder times in
+  migration and logical backups, without scheduling time-only reminders.
 - V6 planning candidate: opening a valid database no longer depends on
   whether its contents fit the bounded JSON backup exchange.
 - Windows installed app (0.1.0): started from the Start menu, `Taskly.exe`

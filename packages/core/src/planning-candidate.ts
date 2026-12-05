@@ -27,13 +27,24 @@ export type PlanningSnapshot = {
   review: { completed: number[]; remaining: number[]; inbox: number[] };
 };
 export type PlanningView = 'all' | 'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'project';
-const call = <T>(method: string, args: object): Promise<T> =>
-  apiPost<T>('api/host/planning_candidate', { method, args });
+// Bound once at workspace startup. Never silently refresh the generation
+// on an error: an old draft or delayed operation belongs to the old session.
+let generation: number | undefined;
+type CandidateStatus = { enabled: false } | { enabled: true; generation: number };
+const status = async (): Promise<CandidateStatus> => {
+  const result = await apiPost<CandidateStatus>('api/host/planning_candidate', { method: 'status', args: {} });
+  generation = result.enabled ? result.generation : undefined;
+  return result;
+};
+const call = <T>(method: string, payload: object): Promise<T> => {
+  if (generation === undefined) return Promise.reject(new Error('Planning workspace is not bound.'));
+  return apiPost<T>('api/host/planning_candidate', { method, args: { generation, payload } });
+};
 export type PlanningReminder = { token: string; kind: 'summary' | 'task'; count: number; task: { id: number; title: string; deadline: string; dueTime: string | null } | null };
 export const planningCandidate = {
   reminders: (startup: boolean) => call<PlanningReminder[]>('reminders', { startup }),
   acknowledgeReminder: (token: string, phase: 'attempted' | 'delivered' | 'failed') => call<{ ok: boolean }>('reminder-ack', { token, phase }),
-  status: () => call<{ enabled: boolean }>('status', {}),
+  status,
   snapshot: (day: string, view: PlanningView, project: number | null = null) =>
     call<PlanningSnapshot>('snapshot', { day, view, project }),
   search: (day: string, keyword: string) => call<PlanningSnapshot>('search', { day, keyword }),
