@@ -17,6 +17,7 @@ const sample = () => ({projects:[{id:1,area:'工作',name:'产品开发'},{id:2,
 let data=sample(); try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&Array.isArray(saved.tasks)&&Array.isArray(saved.projects)&&Number.isInteger(saved.next)&&Number.isInteger(saved.nextProject))data=saved;}catch{}
 let view='today', editing=null, deleted=null, search='', showDone=false, projectEditing=null;
 let order='auto';
+let databaseFixture='selected',databaseAction=null;
 const persist=()=>{try{localStorage.setItem(key,JSON.stringify(data));return true;}catch{return false;}};
 function status(message){$('status').textContent=message;}
 function changed(message){const saved=persist();render();status(saved?message:message+'（仅当前页面，浏览器存储不可用）');}
@@ -24,7 +25,7 @@ const projectName=id=>data.projects.find(p=>p.id===id)?.name||'';
 const belongs=(t,v)=>PlanningRules.belongs(t,v,today);
 function navButton(id,name,count){const b=document.createElement('button');b.className='nav-button';b.dataset.view=id;b.setAttribute('aria-current',view===id?'page':'false');const label=document.createElement('span');label.textContent=name;b.append(label);if(count!==undefined){const c=document.createElement('span');c.className='count';c.textContent=count?String(count):'';b.append(c);}return b;}
 function navContents(target,projectTarget){target.replaceChildren(...views.map(([id,name])=>navButton(id,name,data.tasks.filter(t=>belongs(t,id)&&(id==='logbook'||!t.done)).length)));projectTarget.replaceChildren();for(const area of [...new Set(data.projects.map(p=>p.area))]){const h=document.createElement('div');h.className='area-name';h.textContent=area;projectTarget.append(h);for(const p of data.projects.filter(x=>x.area===area)){const b=navButton('project:'+p.id,p.name,data.tasks.filter(t=>t.project===p.id&&!t.done).length);b.classList.add('project-link');projectTarget.append(b);}}}
-function render(){today=day();const daily=!search&&view==='today';const focus=PlanningRules.focusIds(data,today);const review=PlanningRules.review(data,today);$('daily').hidden=!daily;$('dailyDate').textContent=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long'}).format(new Date());$('dailyProgress').textContent='今日完成 '+review.completed.length+' 项 · 待办 '+review.remaining.length+' 项';$('focusHint').textContent=focus.length?'今日重点 '+focus.length+'/3 · 点击星标调整':'从今天的任务中选出最多三项重点，不必填满。';navContents($('views'),$('projects'));navContents($('browseViews'),$('browseProjects'));document.querySelectorAll('.compact-nav [data-view]').forEach(b=>b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));const name=views.find(([id])=>id===view)?.[1]||projectName(Number(view.slice(8)));$('heading').textContent=search?'搜索':name;$('editProject').hidden=!!search||!view.startsWith('project:');$('order').value=order;
+function render(){if(databaseFixture!=='selected'){renderDatabaseFixture();return;}today=day();const daily=!search&&view==='today';const focus=PlanningRules.focusIds(data,today);const review=PlanningRules.review(data,today);$('daily').hidden=!daily;$('dailyDate').textContent=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long'}).format(new Date());$('dailyProgress').textContent='今日完成 '+review.completed.length+' 项 · 待办 '+review.remaining.length+' 项';$('focusHint').textContent=focus.length?'今日重点 '+focus.length+'/3 · 点击星标调整':'从今天的任务中选出最多三项重点，不必填满。';navContents($('views'),$('projects'));navContents($('browseViews'),$('browseProjects'));document.querySelectorAll('.compact-nav [data-view]').forEach(b=>b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));const name=views.find(([id])=>id===view)?.[1]||projectName(Number(view.slice(8)));$('heading').textContent=search?'搜索':name;$('editProject').hidden=!!search||!view.startsWith('project:');$('order').value=order;
  const needle=search.toLocaleLowerCase();let items=data.tasks.filter(t=>search?[t.title,t.notes||'',...(t.tags||[])].join(' ').toLocaleLowerCase().includes(needle):belongs(t,view)).filter(t=>search||view==='logbook'||showDone||!t.done);
  $('summary').textContent=items.filter(t=>!t.done).length+' 个待办任务';$('completed').checked=showDone;$('filter').hidden=view==='logbook'||!!search;
  items.sort((a,b)=>Number(a.done)-Number(b.done)||(order==='manual'?0:order==='priority'?Number(b.priority||0)-Number(a.priority||0):0)||(order==='manual'?0:view==='logbook'?(b.completedAt||'').localeCompare(a.completedAt||''):view==='upcoming'?PlanningRules.futureDate(a,today).localeCompare(PlanningRules.futureDate(b,today)):((a.deadline||a.start||'9999').localeCompare(b.deadline||b.start||'9999')))||(order==='manual'?0:b.id-a.id));
@@ -60,7 +61,6 @@ $('theme').addEventListener('click',()=>theme(document.documentElement.dataset.t
 $('reset').addEventListener('click',()=>{if(!confirm('重置原型演示数据？'))return;data=sample();deleted=null;view='today';search='';$('settingsDialog').close();changed('演示数据已重置');});try{theme(localStorage.getItem(key+'.theme')||'system');}catch{theme('system');}matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if($('appearance').value==='system')theme('system');});document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});render();
 
 /* Database lifecycle design fixture. No filesystem or native dialogs. */
-let databaseFixture='selected',databaseAction=null;
 const databaseActions={
   select:['打开已有 V6 数据库','原生文件选择 → 验证 V6 → 记录选择并打开。失败时保留当前状态。'],
   export:['导出完整数据库备份','原生保存对话框 → 验证完整 SQLite 备份。已有文件不会被覆盖。'],
@@ -74,15 +74,16 @@ function renderDatabaseFixture(){
   $('databaseGate').hidden=selected;
   $('databaseGateTitle').textContent=databaseFixture==='missing'?'找不到上次的数据库':'尚未选择数据库';
   $('databaseGateText').textContent=databaseFixture==='missing'?'原文件可能已移动。请打开有效数据库，或从备份恢复新副本；不会自动创建替代数据库。':'打开已有 V6 数据库，或从备份恢复、升级旧数据库副本。';
-  for(const id of ['quickForm','daily','filter','tasks','empty','searchToggle','searchBox','editProject']){
+  for(const id of ['quickForm','daily','filter','tasks','empty','searchToggle','searchBox','editProject','summary','workspaceFoot']){
     const node=$(id);
     if(!selected)node.hidden=true;
   }
   $('nav').inert=!selected;
-  // Settings remains reachable through the workspace database action.
+  // The startup canvas retains its own Settings action while task
+  // navigation is inert.
   document.querySelector('.compact-nav').inert=!selected;
   $('heading').textContent=selected?$('heading').textContent:'数据库';
-  if(selected){$('quickForm').hidden=false;$('filter').hidden=false;$('tasks').hidden=false;$('searchToggle').hidden=false;render();}
+  if(selected){for(const id of ['quickForm','filter','tasks','searchToggle','summary','workspaceFoot'])$(id).hidden=false;render();}
 }
 function openDatabaseFixture(){
   databaseAction=null;$('databasePreview').hidden=true;$('databaseOutcome').textContent='';
@@ -90,8 +91,16 @@ function openDatabaseFixture(){
 }
 $('databaseOpen').addEventListener('click',openDatabaseFixture);
 $('databaseGateOpen').addEventListener('click',openDatabaseFixture);
+$('databaseGateSettings').addEventListener('click',settings);
 $('settingsDatabase').addEventListener('click',()=>{$('settingsDialog').close();openDatabaseFixture();});
-$('databaseFixture').addEventListener('change',()=>{databaseFixture=$('databaseFixture').value;renderDatabaseFixture();});
+$('databaseFixture').addEventListener('change',()=>{
+  databaseFixture=$('databaseFixture').value;
+  editing=null;deleted=null;projectEditing=null;search='';view='today';
+  $('quick').value='';$('query').value='';$('searchBox').hidden=true;
+  $('detail').close();$('projectDialog').close();$('reviewDialog').close();
+  $('undo').hidden=true;status('');
+  renderDatabaseFixture();
+});
 for(const [id,kind] of [['dbSelect','select'],['dbExport','export'],['dbRecover','recover'],['dbUpgrade','upgrade']]){
   $(id).addEventListener('click',()=>{
     databaseAction=kind;$('databaseOutcome').textContent='';
@@ -101,10 +110,23 @@ for(const [id,kind] of [['dbSelect','select'],['dbExport','export'],['dbRecover'
   });
 }
 $('dbCancel').addEventListener('click',()=>{databaseAction=null;$('databasePreview').hidden=true;$('databaseOutcome').textContent='已取消（模拟），未修改任何文件。';$('dbSelect').focus();});
+$('dbFailure').addEventListener('click',()=>{
+  if(!databaseAction)return;
+  databaseAction=null;$('databasePreview').hidden=true;
+  $('databaseOutcome').textContent='操作失败（模拟）。原文件与当前选择均未改变，请重试。';
+  $('dbSelect').focus();
+});
 $('dbComplete').addEventListener('click',()=>{
   if(!databaseAction)return;
   const action=databaseAction;databaseAction=null;$('databasePreview').hidden=true;
-  if(action==='select'){databaseFixture='selected';$('databaseFixture').value='selected';renderDatabaseFixture();}
+  if(action==='select'){
+    // A newly selected fixture discards the previous task workspace state.
+    databaseFixture='selected';$('databaseFixture').value='selected';
+    editing=null;deleted=null;projectEditing=null;search='';view='today';
+    $('quick').value='';$('query').value='';$('searchBox').hidden=true;
+    $('detail').close();$('projectDialog').close();$('reviewDialog').close();
+    status('');renderDatabaseFixture();
+  }
   $('databaseOutcome').textContent=action==='select'?'数据库已打开（模拟）。':action==='export'?'备份已导出（模拟）。':'新副本已准备（模拟）。请选择打开数据库，才会切换。';
   $('dbSelect').focus();
 });
