@@ -605,7 +605,7 @@
       (hasheq 'status "cancelled")))
 
 (define (require-e2e!)
-  (unless e2e-enabled? (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))
+  (unless (e2e-enabled?) (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))
 
 (define (host-e2e-state)
   (require-e2e!)
@@ -714,3 +714,6 @@
      #:current-version app-version))
   (stop)
   (host-teardown!))
+;; Test-only bindings, not a new host route or public RPC.
+(module+ e2e-test
+  (provide host-e2e-state host-e2e-fs host-e2e-report!))

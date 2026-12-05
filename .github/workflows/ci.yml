@@ -153,6 +153,8 @@ jobs:
         run: raco make backend/main.rkt
       - name: Adapter contract tests (28 RPC routes over the real engine)
         run: racket backend/tests/adapter-test.rkt
+      - name: Planning candidate host regression tests
+        run: racket backend/tests/planning-candidate-test.rkt
       - name: Glaze schema baseline is compatible
         run: raco glaze schema check --json
 
