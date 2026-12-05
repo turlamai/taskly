@@ -255,3 +255,7 @@ An opt-in planning manager accepts a trusted host-private selection file, separa
 ### Legacy time-only compatibility
 
 V5 CLI `--clear-due` clears only the date. A valid legacy HH:mm with no due_date is therefore preserved in migration and V1/V2 backup round trips, not treated as corrupt data. V6 reminders require a deadline; a time-only value is dormant. Detail edits may retain an unchanged existing dormant value or explicitly remove it, but cannot create or change a time-only reminder. Explicit plan clearing retains the existing candidate rule of clearing reminder time. No new time-only scheduling semantics or V5 changes.
+
+### Development Glaze candidate host binding
+
+The existing authenticated `planning_candidate` host route retains its outer method/args signature. With TASKLY_E2E=1 and TASKLY_PLANNING_CANDIDATE set by the host, an empty status call activates the host-selected existing V6 database and returns enabled plus its manager-local generation. Other calls require exactly generation and payload; the server rejects unbound, disabled, stale or changed-host-path requests before executing a business operation. Only status can bind a new host path. The development workspace retains the observed generation for the page lifetime and must not retry stale operations with a new generation. The business worker serializes candidate dispatch and teardown. No page-supplied database paths, production V5 route changes, native picker, persistent startup activation or user-facing release are introduced.
