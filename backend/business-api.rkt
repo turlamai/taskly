@@ -173,7 +173,8 @@
               (with-handlers ([exn:fail? (lambda (e) (async-channel-put reply (cons 'error e)))])
                 (async-channel-put reply (cons 'ok (thunk))))
               (loop)))))))))
-(provide start-business-worker! planning-candidate/json close-planning-candidate!)
+(provide start-business-worker! planning-candidate/json close-planning-candidate!
+         planning-candidate-export!)
 (define (on-business-worker thunk)
   (unless (unbox worker) (error 'taskly "business worker not started"))
   (define reply (make-async-channel))
@@ -241,3 +242,11 @@
 (define (close-planning-candidate!)
   (when (unbox worker)
     (on-business-worker (lambda () (candidate-close! candidate)))))
+
+(define (planning-candidate-export! generation [target #f])
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       (candidate-export-snapshot! candidate generation target)))))

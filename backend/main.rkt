@@ -321,7 +321,9 @@
   ;; carrier and the persistent business worker. No path from the page.
   [(POST "api/host/planning_candidate" #:returns GValue)
    (planningCandidate [method GString] [args GValue])
-   (planning-candidate/json method args)]
+   (if (equal? method "export-snapshot")
+       (host-planning-export! args)
+       (planning-candidate/json method args))]
 
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
   ;; The web UI carries an in-page journey harness (#e2e) because glaze
@@ -525,6 +527,30 @@
 (define (host-pick-file title filters)
   (or (and (e2e-enabled?) (consume-staged-pick!))
       (pick-file #:title title #:filters filters)))
+
+;; Same route signature; the destination is chosen only by the native
+;; host. The worker is not blocked waiting on the OS dialog.
+(define (host-planning-export! args)
+  (require-e2e!)
+  (unless (and (hash? args) (= (hash-count args) 2)
+               (hash-has-key? args 'generation)
+               (let ([payload (hash-ref args 'payload #f)])
+                 (and (hash? payload) (zero? (hash-count payload)))))
+    (bad-param "Expected planning generation and empty export payload."))
+  (define generation (hash-ref args 'generation))
+  (planning-candidate-export! generation)
+  (define target
+    (or (consume-staged-pick!)
+        (save-file-dialog
+         #:title (if (equal? (config-language (read-config)) "zh")
+                     "保存数据库备份" "Save database snapshot")
+         #:default-name "taskly-snapshot.sqlite"
+         #:filters '())))
+  (cond
+    [(not (path-string? target)) (hasheq 'status "cancelled")]
+    [else
+     (planning-candidate-export! generation target)
+     (hasheq 'status "exported")]))
 
 (define (require-e2e!)
   (unless e2e-enabled? (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))

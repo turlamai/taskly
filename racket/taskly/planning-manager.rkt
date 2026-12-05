@@ -5,6 +5,7 @@
          "planning-selection-file.rkt")
 (provide make-planning-manager planning-manager-state
          planning-manager-activate! planning-manager-restore! planning-manager-close! planning-manager-dispatch!
+         planning-manager-export-snapshot!
          (struct-out planning-selection))
 
 (struct planning-selection (path generation) #:transparent)
@@ -75,8 +76,22 @@
   ;; a database switch. Never pass the raw session to the host.
   (locked m
     (lambda ()
-      (unless (and (exact-nonnegative-integer? generation)
-                   (= generation (manager-generation m)))
-        (fail "Stale planning database generation."))
-      (unless (manager-session m) (fail "No active planning database."))
+      (require-generation! m generation)
       (planning-rpc/json (manager-session m) method args))))
+
+(define (require-generation! m generation)
+  (unless (and (exact-nonnegative-integer? generation)
+               (= generation (manager-generation m)))
+    (fail "Stale planning database generation."))
+  (unless (manager-session m) (fail "No active planning database.")))
+
+;; Trusted host-only operation. #f is the pre-dialog check, not an
+;; export. Revalidate after the picker returns under the same lock used
+;; by dispatch and activation; a delayed picker cannot export a new DB.
+(define (planning-manager-export-snapshot! m generation [target #f])
+  (locked m
+    (lambda ()
+      (require-generation! m generation)
+      (if target
+          (planning-export-snapshot! (manager-session m) target)
+          #t))))
