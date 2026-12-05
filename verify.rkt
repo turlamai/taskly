@@ -279,6 +279,44 @@
                      (define collision (export-request export-generation (hasheq)))
                      (and (hash? collision) (hash-has-key? collision 'error)
                           (equal? bytes (file->bytes export-target))))))))
+     (define copy-ok?
+       (and export-ok?
+            (let ()
+              (define recovered (build-path (current-taskly-home) "planning-recovered.sqlite"))
+              (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
+              (define upgraded (build-path (current-taskly-home) "planning-upgraded.sqlite"))
+              (close-taskly-db (create-taskly-db legacy))
+              (define legacy-bytes (file->bytes legacy))
+              (define backup-bytes (file->bytes export-target))
+              (define (request method generation payload)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method method 'args (hasheq 'generation generation 'payload payload))))
+              (define (stage source target)
+                (post-json url "api/host/e2e_fs"
+                           (hasheq 'op "stage_pick_pair" 'path (path->string source) 'data (path->string target))))
+              (define stale (request "recover-copy" (add1 export-generation) (hasheq)))
+              (define injected (request "upgrade-copy" export-generation (hasheq 'source (path->string legacy))))
+              (stage export-target recovered)
+              (define recovery (request "recover-copy" export-generation (hasheq)))
+              (stage legacy upgraded)
+              (define upgrade (request "upgrade-copy" export-generation (hasheq)))
+              (define (prepared? result path)
+                (and (hash? result) (equal? (hash-ref result 'status #f) "prepared")
+                     (file-exists? path)
+                     (let ([conn (sqlite3-connect #:database path #:mode 'read-only)])
+                       (dynamic-wind void
+                         (lambda () (and (= 6 (query-value conn "PRAGMA user_version"))
+                                         (equal? '("ok") (query-list conn "PRAGMA integrity_check"))))
+                         (lambda () (disconnect conn))))))
+              (and (hash? stale) (hash-has-key? stale 'error)
+                   (hash? injected) (hash-has-key? injected 'error)
+                   (prepared? recovery recovered) (prepared? upgrade upgraded)
+                   (equal? backup-bytes (file->bytes export-target))
+                   (equal? legacy-bytes (file->bytes legacy))
+                   (equal? export-binding
+                           (post-json url "api/host/planning_candidate" (hasheq 'method "status" 'args (hasheq))))
+                   (equal? candidate-path
+                           (read-planning-selection candidate-selection))))))
      (define planning-shot (webview-capture! wv))
      (define saved-planning-shot
        (and planning-shot (file-exists? planning-shot)
@@ -360,6 +398,7 @@
                  (cons 'planning-cancel (planning-ok? "planning-cancel"))
                  (cons 'planning-done (planning-ok? "planning-done"))
                  (cons 'planning-native-export export-ok?)
+                 (cons 'planning-native-copy copy-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 

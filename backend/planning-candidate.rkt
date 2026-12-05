@@ -3,7 +3,7 @@
 ;; database and selection-file paths are configured exclusively by host.
 (require racket/path "../racket/taskly/planning-manager.rkt")
 (provide make-planning-candidate candidate-dispatch! candidate-close!
-         candidate-export-snapshot!)
+         candidate-export-snapshot! candidate-prepare-copy!)
 (struct candidate (manager selection-file) #:mutable)
 (define (make-planning-candidate) (candidate #f #f))
 (define (env-path name)
@@ -60,7 +60,7 @@
 
 ;; Called only by the native host on the business worker. A browser
 ;; cannot supply target; the dialog returns it to the host directly.
-(define (candidate-export-snapshot! c generation [target #f])
+(define (bound-manager c)
   (unless (equal? (getenv "TASKLY_E2E") "1")
     (error 'planning "Planning candidate is disabled."))
   (define path (env-path "TASKLY_PLANNING_CANDIDATE"))
@@ -70,4 +70,10 @@
                (let ([active (planning-selection-path (planning-manager-state m))])
                  (and active (or (not path) (equal? path active)))))
     (error 'planning "Planning candidate must be bound by status."))
-  (planning-manager-export-snapshot! m generation target))
+  m)
+
+(define (candidate-export-snapshot! c generation [target #f])
+  (planning-manager-export-snapshot! (bound-manager c) generation target))
+
+(define (candidate-prepare-copy! c generation kind source target)
+  (planning-manager-prepare-copy! (bound-manager c) generation kind source target))

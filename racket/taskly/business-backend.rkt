@@ -18,7 +18,8 @@
          "version.rkt"
          "validation.rkt")
 
-(provide set-change-handler!
+(provide active-database-file?
+         set-change-handler!
          open_database
          create_database
          migrate_database
@@ -47,6 +48,16 @@
          app_info)
 
 (define current-service (box #f))
+
+;; Internal host coordination, not an RPC. Call on the business worker.
+(define (active-database-file? path)
+  (define service (unbox current-service))
+  (and service
+       (let ([active (taskly-db-path (taskly-service-db service))])
+         (or (equal? (path->complete-path active) (path->complete-path path))
+             (and (file-exists? active) (file-exists? path)
+                  (equal? (file-or-directory-identity active)
+                          (file-or-directory-identity path)))))))
 
 (define change-handler (box #f))
 (define (set-change-handler! handler) (set-box! change-handler handler))
