@@ -225,6 +225,10 @@
      ;; Run the candidate journey in the real embedded WebView, through
      ;; the actual page handlers and Glaze HTTP carrier. Keep all existing
      ;; production-window verdicts and evidence.
+     (define visible-backup (build-path (current-taskly-home) "planning-visible-backup.sqlite"))
+     (post-json url "api/host/e2e_fs"
+                (hasheq 'op "stage_pick_pair" 'path (path->string visible-backup)
+                        'data (path->string visible-backup)))
      (webview-navigate wv (string-append url "?planning-e2e=1#planning"))
      (define planning-deadline (+ (current-inexact-milliseconds) 120000))
      (define planning-reports
@@ -420,6 +424,15 @@
                  (cons 'planning-order (planning-ok? "planning-order"))
                  (cons 'planning-cancel (planning-ok? "planning-cancel"))
                  (cons 'planning-done (planning-ok? "planning-done"))
+                 (cons 'planning-visible-export
+                       (and (planning-ok? "planning-database-export")
+                            (file-exists? visible-backup)
+                            (let ([conn (sqlite3-connect #:database visible-backup #:mode 'read-only)])
+                              (dynamic-wind void
+                                (lambda () (and (= 6 (query-value conn "PRAGMA user_version"))
+                                                (equal? '("ok") (query-list conn "PRAGMA integrity_check"))
+                                                (> (query-value conn "SELECT count(*) FROM tasks") 0)))
+                                (lambda () (disconnect conn))))))
                  (cons 'planning-native-export export-ok?)
                  (cons 'planning-native-copy copy-ok?)
                  (cons 'planning-native-selection selection-ok?)

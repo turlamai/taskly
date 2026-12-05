@@ -1,6 +1,7 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
 import { createPlanningCandidate, planningCandidateStatus, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
+import { createDatabaseDialog } from './planning-database';
 
 const labels = {
   inbox:['收件箱','Inbox'], today:['今天','Today'], upcoming:['计划中','Upcoming'],
@@ -23,12 +24,23 @@ export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
+  const unavailable=(message:string)=>{
+    const gate=el('main',undefined,'workspace');gate.id='databaseGate';
+    const heading=el('h1',tr('数据库','Database'));
+    const explanation=el('p',message);explanation.setAttribute('role','status');
+    const dialog=createDatabaseDialog();
+    const manage=button(tr('管理数据库','Manage database'),()=>void dialog.open(),'primary-action');
+    manage.id='databaseGateOpen';
+    gate.append(heading,explanation,el('p',tr('可以打开有效的 V6 数据库，或恢复、升级为新副本。不会自动创建替代数据库。','Open an existing V6 database, or restore or upgrade to a new copy. No replacement is created automatically.')),manage);
+    document.body.replaceChildren(gate,dialog.element);
+  };
   let api:PlanningCandidateClient;
+  let boundGeneration:number;
   try {
     const binding=await planningCandidateStatus();
     if(!binding.enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}
-    api=createPlanningCandidate(binding.generation);
+    boundGeneration=binding.generation;
+    api=createPlanningCandidate(boundGeneration);
   }catch(e){unavailable(String(e));return;}
   let undoToken:number|null=null;
   const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;undo.id='planningUndo';
@@ -55,15 +67,20 @@ export async function bootPlanning():Promise<void>{
   const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
   const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
   nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,button(tr('＋ 新建项目','＋ New project'),()=>showProject()),el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
-  workspace.append(heading,summary,searchForm,quick,daily,filters,tasks,error,status,undo);
-  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog);
+  const database=createDatabaseDialog({api,generation:boundGeneration});
+  const databaseOpen=button(tr('数据库','Database'),()=>{if(!busy)void database.open();});
+  databaseOpen.id='databaseOpen';
+  const header=el('header',undefined,'workspace-head'),headerText=el('div'),headerActions=el('div',undefined,'header-actions');
+  headerText.append(heading,summary);headerActions.append(databaseOpen);header.append(headerText,headerActions);
+  workspace.append(header,searchForm,quick,daily,filters,tasks,error,status,undo);
+  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog,database.element);
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
   async function refresh(){state=query?await api.search(day(),query):await api.snapshot(day(),view,project);render();}
   searchForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{const old=query;query=search.value.trim();try{await refresh();}catch(e){query=old;throw e;}});});
   sorting.addEventListener('change',render);
   async function run(action:()=>Promise<void>){
-    if(busy)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
+    if(busy||database.element.open)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
     try{await action();}catch(e){message(e);}
     finally{busy=false;shell.removeAttribute('aria-busy');}
   }
@@ -191,5 +208,5 @@ export async function bootPlanning():Promise<void>{
   if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open)void run(refresh);});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open&&!database.element.open)void run(refresh);});
 }

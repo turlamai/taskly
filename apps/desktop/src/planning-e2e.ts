@@ -87,6 +87,18 @@ export async function runPlanningE2E(day:string,api:PlanningCandidateClient){
     await until(()=>!get<HTMLDialogElement>('#detail').open,'cancel draft');
     assert((await api.detail(a.id)).title===aTitle,'cancel persisted draft');
     await report(stage,true,'cancel does not persist draft');
+    stage='database-export';
+    get<HTMLButtonElement>('#databaseOpen').click();
+    await until(()=>get<HTMLDialogElement>('#databaseDialog').open&&!get<HTMLButtonElement>('#dbExport').disabled,'open database controls');
+    get<HTMLButtonElement>('#dbExport').click();
+    await until(()=>get<HTMLElement>('#databaseOutcome').dataset.result==='exported','native export via visible action');
+    get<HTMLButtonElement>('#dbExport').click();
+    await until(()=>get<HTMLElement>('#databaseOutcome').dataset.result==='error','existing backup rejected via visible action');
+    assert(get<HTMLDialogElement>('#databaseDialog').open,'error must stay visible');
+    get<HTMLButtonElement>('#databaseDone').click();
+    await until(()=>!get<HTMLDialogElement>('#databaseDialog').open,'close database controls');
+    assert((await api.detail(a.id)).title===aTitle,'export changed task state');
+    await report(stage,true,'visible backup action, collision error and unchanged task');
     await report('done',true,'candidate DOM journey completed');
   }catch(e){const msg=e instanceof Error?e.message:String(e);await report(stage,false,msg);await report('done',false,msg);}
 }
