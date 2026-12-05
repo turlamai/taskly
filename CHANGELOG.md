@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (https-only whitelist).
 
 ### Changed
+- V6 development Glaze workspace: restore the host-private persisted
+  database selection on startup, without implicit database creation.
 - V6 development Glaze workspace: bind candidate requests to the
   validated database manager generation instead of a raw session.
 - V6 planning candidate (#169): skip missed recurring dates by direct civil
