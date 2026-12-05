@@ -58,3 +58,53 @@ function settings(){$('browseDialog').close();$('settingsDialog').showModal();} 
 function theme(mode){try{localStorage.setItem(key+'.theme',mode);}catch{}const actual=mode==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):mode;document.documentElement.dataset.tasklyTheme=actual;$('appearance').value=mode;}
 $('theme').addEventListener('click',()=>theme(document.documentElement.dataset.tasklyTheme==='dark'?'light':'dark'));$('appearance').addEventListener('change',()=>theme($('appearance').value));
 $('reset').addEventListener('click',()=>{if(!confirm('重置原型演示数据？'))return;data=sample();deleted=null;view='today';search='';$('settingsDialog').close();changed('演示数据已重置');});try{theme(localStorage.getItem(key+'.theme')||'system');}catch{theme('system');}matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if($('appearance').value==='system')theme('system');});document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});render();
+
+/* Database lifecycle design fixture. No filesystem or native dialogs. */
+let databaseFixture='selected',databaseAction=null;
+const databaseActions={
+  select:['打开已有 V6 数据库','原生文件选择 → 验证 V6 → 记录选择并打开。失败时保留当前状态。'],
+  export:['导出完整数据库备份','原生保存对话框 → 验证完整 SQLite 备份。已有文件不会被覆盖。'],
+  recover:['从备份恢复为新数据库','选择独立备份 → 选择新目标 → 验证并保存。原备份与当前数据库保持不变。'],
+  upgrade:['将 V5 升级为新副本','选择已关闭的 V5 数据库 → 选择新目标 → 验证升级副本。原文件保留，不自动打开新副本。']
+};
+function renderDatabaseFixture(){
+  const selected=databaseFixture==='selected';
+  $('databaseState').textContent=selected?'已连接 · 示例数据库':databaseFixture==='missing'?'找不到上次选择的数据库':'尚未选择数据库';
+  $('dbExport').disabled=!selected;
+  $('databaseGate').hidden=selected;
+  $('databaseGateTitle').textContent=databaseFixture==='missing'?'找不到上次的数据库':'尚未选择数据库';
+  $('databaseGateText').textContent=databaseFixture==='missing'?'原文件可能已移动。请打开有效数据库，或从备份恢复新副本；不会自动创建替代数据库。':'打开已有 V6 数据库，或从备份恢复、升级旧数据库副本。';
+  for(const id of ['quickForm','daily','filter','tasks','empty','searchToggle','searchBox','editProject']){
+    const node=$(id);
+    if(!selected)node.hidden=true;
+  }
+  $('nav').inert=!selected;
+  // Settings remains reachable through the workspace database action.
+  document.querySelector('.compact-nav').inert=!selected;
+  $('heading').textContent=selected?$('heading').textContent:'数据库';
+  if(selected){$('quickForm').hidden=false;$('filter').hidden=false;$('tasks').hidden=false;$('searchToggle').hidden=false;render();}
+}
+function openDatabaseFixture(){
+  databaseAction=null;$('databasePreview').hidden=true;$('databaseOutcome').textContent='';
+  renderDatabaseFixture();$('databaseDialog').showModal();
+}
+$('databaseOpen').addEventListener('click',openDatabaseFixture);
+$('databaseGateOpen').addEventListener('click',openDatabaseFixture);
+$('settingsDatabase').addEventListener('click',()=>{$('settingsDialog').close();openDatabaseFixture();});
+$('databaseFixture').addEventListener('change',()=>{databaseFixture=$('databaseFixture').value;renderDatabaseFixture();});
+for(const [id,kind] of [['dbSelect','select'],['dbExport','export'],['dbRecover','recover'],['dbUpgrade','upgrade']]){
+  $(id).addEventListener('click',()=>{
+    databaseAction=kind;$('databaseOutcome').textContent='';
+    $('databasePreviewTitle').textContent=databaseActions[kind][0];
+    $('databasePreviewText').textContent=databaseActions[kind][1];
+    $('databasePreview').hidden=false;$('dbCancel').focus();
+  });
+}
+$('dbCancel').addEventListener('click',()=>{databaseAction=null;$('databasePreview').hidden=true;$('databaseOutcome').textContent='已取消（模拟），未修改任何文件。';$('dbSelect').focus();});
+$('dbComplete').addEventListener('click',()=>{
+  if(!databaseAction)return;
+  const action=databaseAction;databaseAction=null;$('databasePreview').hidden=true;
+  if(action==='select'){databaseFixture='selected';$('databaseFixture').value='selected';renderDatabaseFixture();}
+  $('databaseOutcome').textContent=action==='select'?'数据库已打开（模拟）。':action==='export'?'备份已导出（模拟）。':'新副本已准备（模拟）。请选择打开数据库，才会切换。';
+  $('dbSelect').focus();
+});
