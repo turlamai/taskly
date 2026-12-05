@@ -3,7 +3,8 @@
 ;; database and selection-file paths are configured exclusively by host.
 (require racket/path "../racket/taskly/planning-manager.rkt")
 (provide make-planning-candidate candidate-dispatch! candidate-close!
-         candidate-export-snapshot! candidate-prepare-copy!)
+         candidate-export-snapshot! candidate-prepare-copy!
+         candidate-select! candidate-copy-check!)
 (struct candidate (manager selection-file) #:mutable)
 (define (make-planning-candidate) (candidate #f #f))
 (define (env-path name)
@@ -18,6 +19,12 @@
   (when (and enabled? m (not (equal? file (candidate-selection-file c))))
     (error 'planning "Planning selection configuration changed; restart required."))
   (cond
+    [(equal? method "selection-status")
+     (unless (and (hash? args) (zero? (hash-count args)))
+       (error 'planning "Selection status takes no arguments."))
+     (if (and gate? file (not path))
+         (selection-state/json (planning-manager-state (selection-manager c)))
+         (hasheq 'available #f))]
     [(equal? method "status")
      (unless (and (hash? args) (zero? (hash-count args)))
        (error 'planning "Status takes no arguments."))
@@ -75,5 +82,33 @@
 (define (candidate-export-snapshot! c generation [target #f])
   (planning-manager-export-snapshot! (bound-manager c) generation target))
 
+;; Interactive selection requires a fixed private metadata file, not an
+;; environment DB override. It can initialize before any database opens.
+(define (selection-manager c)
+  (define file (env-path "TASKLY_PLANNING_SELECTION"))
+  (unless (and (equal? (getenv "TASKLY_E2E") "1")
+               file (not (env-path "TASKLY_PLANNING_CANDIDATE")))
+    (error 'planning "Interactive planning selection is unavailable."))
+  (when (and (candidate-manager c) (not (equal? file (candidate-selection-file c))))
+    (error 'planning "Planning selection configuration changed; restart required."))
+  (unless (candidate-manager c)
+    (set-candidate-manager! c (make-planning-manager #:selection-file file))
+    (set-candidate-selection-file! c file))
+  (candidate-manager c))
+
+(define (selection-state/json s)
+  (hasheq 'available #t 'selected (and (planning-selection-path s) #t)
+          'generation (planning-selection-generation s)))
+
+(define (candidate-select! c generation [target #f])
+  (selection-state/json (planning-manager-select! (selection-manager c) generation target)))
+
+(define (copy-manager c)
+  (if (env-path "TASKLY_PLANNING_CANDIDATE")
+      (bound-manager c)
+      (selection-manager c)))
+(define (candidate-copy-check! c generation)
+  (planning-manager-select! (copy-manager c) generation)
+  #t)
 (define (candidate-prepare-copy! c generation kind source target)
-  (planning-manager-prepare-copy! (bound-manager c) generation kind source target))
+  (planning-manager-prepare-copy! (copy-manager c) generation kind source target))

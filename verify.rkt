@@ -324,6 +324,29 @@
               (make-directory* evidence-dir)
               (copy-file planning-shot dest #:exists-ok? #t)
               dest)))
+     ;; Select the recovered file after capturing the original workspace.
+     (define selection-ok?
+       (and copy-ok?
+            (let ()
+              (define recovered (build-path (current-taskly-home) "planning-recovered.sqlite"))
+              (define (request method generation payload)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method method 'args (hasheq 'generation generation 'payload payload))))
+              (define management (post-json url "api/host/planning_candidate"
+                                          (hasheq 'method "selection-status" 'args (hasheq))))
+              (define injected (request "select-database" export-generation
+                                       (hasheq 'path (path->string recovered))))
+              (post-json url "api/host/e2e_fs"
+                         (hasheq 'op "stage_pick" 'path (path->string recovered)))
+              (define result (request "select-database" export-generation (hasheq)))
+              (define old (request "snapshot" export-generation
+                                   (hasheq 'day "2026-12-03" 'view "all" 'project 'null)))
+              (and (hash? management) (eq? #t (hash-ref management 'selected #f))
+                   (hash? injected) (hash-has-key? injected 'error)
+                   (hash? result) (equal? (hash-ref result 'status #f) "selected")
+                   (> (hash-ref result 'generation -1) export-generation)
+                   (hash? old) (hash-has-key? old 'error)
+                   (equal? recovered (read-planning-selection candidate-selection))))))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -399,6 +422,7 @@
                  (cons 'planning-done (planning-ok? "planning-done"))
                  (cons 'planning-native-export export-ok?)
                  (cons 'planning-native-copy copy-ok?)
+                 (cons 'planning-native-selection selection-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 
