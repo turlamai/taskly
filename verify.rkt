@@ -244,6 +244,41 @@
      (for ([r (in-list (if (list? planning-reports) planning-reports '()))]
            #:when (and (hash? r) (string-prefix? (hash-ref r 'id "") "planning-")))
        (printf "[verify:planning] ~a ok=~a ~a\n" (hash-ref r 'id) (hash-ref r 'ok #f) (hash-ref r 'detail "")))
+     ;; Exercise the actual host route and staged native save picker after
+     ;; the real-window journey. No path may be supplied in its payload.
+     (define export-target (build-path (current-taskly-home) "planning-export.sqlite"))
+     (define export-binding (post-json url "api/host/planning_candidate"
+                                      (hasheq 'method "status" 'args (hasheq))))
+     (define export-generation (and (hash? export-binding) (hash-ref export-binding 'generation #f)))
+     (define export-ok?
+       (and (exact-nonnegative-integer? export-generation)
+            (let ()
+              (define (export-request generation payload)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method "export-snapshot"
+                                   'args (hasheq 'generation generation 'payload payload))))
+              (define stale (export-request (add1 export-generation) (hasheq)))
+              (define injected (export-request export-generation
+                                               (hasheq 'path (path->string export-target))))
+              (post-json url "api/host/e2e_fs"
+                         (hasheq 'op "stage_pick" 'path (path->string export-target)))
+              (define result (export-request export-generation (hasheq)))
+              (and (hash? stale) (hash-has-key? stale 'error)
+                   (hash? injected) (hash-has-key? injected 'error)
+                   (hash? result) (equal? (hash-ref result 'status #f) "exported")
+                   (file-exists? export-target)
+                   (let ([conn (sqlite3-connect #:database export-target #:mode 'read-only)])
+                     (dynamic-wind void
+                       (lambda () (and (= 6 (query-value conn "PRAGMA user_version"))
+                                       (equal? '("ok") (query-list conn "PRAGMA integrity_check"))
+                                       (> (query-value conn "SELECT count(*) FROM tasks") 0)))
+                       (lambda () (disconnect conn))))
+                   (let ([bytes (file->bytes export-target)])
+                     (post-json url "api/host/e2e_fs"
+                                (hasheq 'op "stage_pick" 'path (path->string export-target)))
+                     (define collision (export-request export-generation (hasheq)))
+                     (and (hash? collision) (hash-has-key? collision 'error)
+                          (equal? bytes (file->bytes export-target))))))))
      (define planning-shot (webview-capture! wv))
      (define saved-planning-shot
        (and planning-shot (file-exists? planning-shot)
@@ -324,6 +359,7 @@
                  (cons 'planning-order (planning-ok? "planning-order"))
                  (cons 'planning-cancel (planning-ok? "planning-cancel"))
                  (cons 'planning-done (planning-ok? "planning-done"))
+                 (cons 'planning-native-export export-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 
