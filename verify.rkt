@@ -16,6 +16,7 @@
          db
          (only-in "racket/taskly/db.rkt" create-taskly-db close-taskly-db)
          "racket/taskly/planning-store.rkt"
+         "racket/taskly/planning-selection-file.rkt"
          net/url
          racket/file
          racket/port
@@ -44,7 +45,11 @@
 (define candidate-conn (sqlite3-connect #:database candidate-path #:mode 'read/write))
 (dynamic-wind void (lambda () (migrate-planning-candidate! candidate-conn))
               (lambda () (disconnect candidate-conn)))
-(putenv "TASKLY_PLANNING_CANDIDATE" (path->string candidate-path))
+;; Exercise actual persisted-selection startup, not an explicit DB override.
+(define candidate-selection (build-path (current-taskly-home) "planning-selection.json"))
+(write-planning-selection! candidate-selection candidate-path)
+(putenv "TASKLY_PLANNING_SELECTION" (path->string candidate-selection))
+(putenv "TASKLY_PLANNING_CANDIDATE" "")
 
 (define verdicts '())
 
