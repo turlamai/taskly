@@ -1,0 +1,58 @@
+#lang racket/base
+;; Development route only, on the persistent business worker. Both
+;; database and selection-file paths are configured exclusively by host.
+(require racket/path "../racket/taskly/planning-manager.rkt")
+(provide make-planning-candidate candidate-dispatch! candidate-close!)
+(struct candidate (manager selection-file) #:mutable)
+(define (make-planning-candidate) (candidate #f #f))
+(define (env-path name)
+  (define p (getenv name))
+  (and p (not (equal? p "")) (path->complete-path p)))
+(define (candidate-dispatch! c method args)
+  (define gate? (equal? (getenv "TASKLY_E2E") "1"))
+  (define path (and gate? (env-path "TASKLY_PLANNING_CANDIDATE")))
+  (define file (and gate? (env-path "TASKLY_PLANNING_SELECTION")))
+  (define enabled? (or path file))
+  (define m (candidate-manager c))
+  (when (and enabled? m (not (equal? file (candidate-selection-file c))))
+    (error 'planning "Planning selection configuration changed; restart required."))
+  (cond
+    [(equal? method "status")
+     (unless (and (hash? args) (zero? (hash-count args)))
+       (error 'planning "Status takes no arguments."))
+     (cond
+       [(not enabled?) (hasheq 'enabled #f)]
+       [else
+        ;; Lazy construction sees the verifier's actual host environment.
+        ;; Keep one manager for the lifetime of this adapter, including
+        ;; close/rebind, so its generation cannot silently reset.
+        (unless m
+          (set! m (make-planning-manager #:selection-file file))
+          (set-candidate-manager! c m)
+          (set-candidate-selection-file! c file))
+        (define current (planning-manager-state m))
+        (define s
+          (cond [path (planning-manager-activate! m path)]
+                [(planning-selection-path current) current]
+                [else (planning-manager-restore! m)]))
+        (if (planning-selection-path s)
+            (hasheq 'enabled #t 'generation (planning-selection-generation s))
+            (hasheq 'enabled #f))])]
+    [else
+     (unless enabled? (error 'planning "Planning candidate is disabled."))
+     (unless (and (hash? args) (= 2 (hash-count args))
+                  (hash-has-key? args 'generation) (hash-has-key? args 'payload)
+                  (hash? (hash-ref args 'payload)))
+       (error 'planning "Expected planning generation and payload."))
+     ;; Only status can open/restore a file. An explicit host override
+     ;; must match the currently bound path before any command runs.
+     (unless (and m
+                  (let ([active (planning-selection-path (planning-manager-state m))])
+                    (and active (or (not path) (equal? path active)))))
+       (error 'planning "Planning candidate must be bound by status."))
+     (planning-manager-dispatch! m (hash-ref args 'generation)
+                                 method (hash-ref args 'payload))]))
+(define (candidate-close! c)
+  (when (candidate-manager c)
+    (planning-manager-close! (candidate-manager c)))
+  (void))

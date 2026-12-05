@@ -1,0 +1,82 @@
+#lang racket/base
+;; Host-owned V6 activation boundary. No browser-supplied paths or
+;; V5 configuration changes. One manager owns one active session.
+(require racket/file racket/path "planning-session.rkt" "planning-wire.rkt" "errors.rkt"
+         "planning-selection-file.rkt")
+(provide make-planning-manager planning-manager-state
+         planning-manager-activate! planning-manager-restore! planning-manager-close! planning-manager-dispatch!
+         (struct-out planning-selection))
+
+(struct planning-selection (path generation) #:transparent)
+(struct manager (lock session path identity generation selection-file) #:mutable)
+(define (make-planning-manager #:selection-file [file #f])
+  (manager (make-semaphore 1) #f #f #f 0 (and file (path->complete-path file))))
+(define (fail msg) (raise-taskly 'validation 2 msg))
+(define (selection m) (planning-selection (manager-path m) (manager-generation m)))
+(define (locked m proc) (call-with-semaphore (manager-lock m) proc))
+(define (planning-manager-state m)
+  (locked m (lambda () (selection m))))
+
+;; Caller holds manager lock. Persistence is the commit point: a failed
+;; open or selection write closes only the candidate and leaves the old
+;; selection/generation available. After publication, retire the old session.
+(define (activate-locked! m path)
+  (define target (path->complete-path path))
+  (unless (file-exists? target) (fail "Planning candidate does not exist."))
+  (define identity (file-or-directory-identity target))
+  (cond
+    [(and (manager-session m) (equal? identity (manager-identity m)))
+     (selection m)]
+    [else
+     (define next (open-planning-session target))
+     (with-handlers ([exn:fail?
+                      (lambda (e)
+                        (close-planning-session! next)
+                        (raise e))])
+       (when (manager-selection-file m)
+         (write-planning-selection! (manager-selection-file m) target)))
+     (define previous (manager-session m))
+     (set-manager-session! m next)
+     (set-manager-path! m target)
+     (set-manager-identity! m identity)
+     (set-manager-generation! m (add1 (manager-generation m)))
+     ;; The selection is already committed. Do not report a failed switch
+     ;; or roll back a published path if retiring the old connection fails.
+     (when previous
+       (with-handlers ([exn:fail? (lambda (_) (log-error "Could not retire previous planning session after activation."))])
+         (close-planning-session! previous)))
+     (selection m)]))
+
+(define (planning-manager-activate! m path)
+  (locked m (lambda () (activate-locked! m path))))
+
+(define (planning-manager-restore! m)
+  (locked m
+    (lambda ()
+      (when (manager-session m) (fail "Planning manager is already active."))
+      (unless (manager-selection-file m) (fail "No planning selection file configured."))
+      (define path (read-planning-selection (manager-selection-file m)))
+      (if path (activate-locked! m path) (selection m)))))
+
+(define (planning-manager-close! m)
+  (locked m
+    (lambda ()
+      (when (manager-session m)
+        (close-planning-session! (manager-session m))
+        (set-manager-session! m #f)
+        (set-manager-path! m #f)
+        (set-manager-identity! m #f)
+        (set-manager-generation! m (add1 (manager-generation m))))
+      (selection m))))
+
+(define (planning-manager-dispatch! m generation method args)
+  ;; Do not release the lock between validation and the wire call.
+  ;; Even compound wire operations (create then read) are isolated from
+  ;; a database switch. Never pass the raw session to the host.
+  (locked m
+    (lambda ()
+      (unless (and (exact-nonnegative-integer? generation)
+                   (= generation (manager-generation m)))
+        (fail "Stale planning database generation."))
+      (unless (manager-session m) (fail "No active planning database."))
+      (planning-rpc/json (manager-session m) method args))))

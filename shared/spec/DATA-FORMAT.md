@@ -15,13 +15,13 @@
 
 Resolution order for the active DB: `--db` argument → config `last-db-path`
 → `~/.taskly/tasks.db`. Keeping everything under one folder is deliberate:
-users sync `.taskly/` (or any folder holding their `.db`) via iCloud /
-OneDrive / Dropbox.
+users may choose the folder. A live WAL database is not a supported
+multi-device synchronization mechanism; use a closed, checkpointed backup
+for file transfer.
 
 ## 2. Pragmas
 
-- `PRAGMA journal_mode = WAL;` on every connect (persistent once set; much
-  safer when the file lives in a cloud-synced folder).
+- `PRAGMA journal_mode = WAL;` on every connect (persistent once set; for local crash recovery; not a cross-device sync protocol).
 - `PRAGMA user_version` is written **outside** any transaction (a no-op
   inside one).
 
@@ -183,3 +183,83 @@ list in the same file). Any violation rejects the whole file — no partial
 restore, current data untouched. Restore drops the current database's
 lists and tasks first; the default list is **not** re-seeded (the backup's
 lists are authoritative).
+
+
+## 10. Planning migration proposal (#169; v5 remains current)
+
+The new host-neutral planning rules live in `racket/taskly/planning.rkt`.
+The compatibility projection maps a v5 task to Anytime with no start date,
+its existing due_date as deadline (or absent), no recurrence and no invented
+completion date. Existing due_time and all old fields remain untouched;
+legacy reminders/CLI preserve their existing due semantics. Existing lists
+remain identifiable as projects, no forced area assignment. Invalid legacy
+civil dates must be reported, not silently rewritten. A migrated completed
+task with unknown completion time is excluded from date-specific review
+but remains in the logbook. This is a proposed migration mapping, not a
+schema upgrade: do not bump user_version until backup compatibility,
+legacy-client rejection, transactional migration, and both host adapters
+have executable evidence. Never allow an older writer to silently downgrade
+or discard new planning metadata. Future sync needs its own stable identity
+and operation protocol rather than copying active WAL files.
+
+### Staged candidate implementation
+
+`planning-store.rkt` implements an explicit, transactional v5-to-v6 migration for an isolated candidate connection. The new task_plans and daily_focus tables are additive; legacy rows remain intact at migration. Existing dates project to deadlines, completion date stays NULL. Invalid dates reject the entire transaction. The candidate setter updates the legacy deadline projection atomically and clears a legacy reminder time when the deadline is removed. The normal v5 opener now rejects newer schema versions before journal/schema writes. The already-published v0.1.0 client does not have this guard; never point it at a v6 candidate. No in-place upgrade, backup v2, recurrence transaction, project hierarchy or production cutover is enabled yet. Foreign-key enforcement and all mutation paths must be integrated before enabling v6; candidate tables are not exposed to the current CLI or UI.
+
+Candidate completion now uses one transaction for original completion, completion day and successor insertion. Replayed completion returns the existing successor ID, not a duplicate; reopening a recurring occurrence with a successor is locked. Successor copies task content, tags, priority, URL and deadline-relative time, resets subtask completion and gets a new creation timestamp. Ordinary reopen clears the recorded completion day. Daily focus uses explicit date/slot and review reads actual recorded completions. Candidate APIs assume a serialized worker and isolated connection; production mutation paths and foreign keys remain pending. No schema version change to the normal opener.
+
+Candidate CRUD adds areas and project_areas, with existing lists unassigned by default. Project create/rename/reassignment enforces unique names per area for new edits; deleting a project detaches tasks instead of deleting them. Capture supports NULL list_id. Candidate task creation inserts task and plan atomically; deletion explicitly removes focus and plan rows. A deleted recurring successor leaves its historical ID in the predecessor to prevent replay regeneration. These IDs are historical references, not live foreign keys. No production v6 activation or backup v2 yet. Existing v5 mutation helpers must not be used on candidates.
+
+### Candidate backup v2 (not yet wired to production)
+
+`planning-backup.rkt` exports a logical JSON object with format `taskly-backup`, version 2, and named arrays `lists`, `tasks`, `areas`, `project_areas`, `task_plans`, `daily_focus`, `sequence`. Each row uses the fixed explicit column order in the module's `tables` constant; SQL NULL is JSON null, JSON-valued legacy columns retain their serialized text. Unlike v1, candidate v2 preserves IDs and AUTOINCREMENT high-water marks, including deleted successor references, so restored recurrence cannot accidentally reuse an ID. Validation checks shape, size (5 MiB/10,000 tasks), IDs, relationships, dates, deadline projection and focus uniqueness before replacement. Replacement is one transaction. The v1 converter preserves old task content, maps due_date to deadline, retains completion status without inventing completion date, assigns task IDs in file order and assigns a new project creation timestamp because v1 lacks that field. Only isolated candidate connections are supported. File picker, atomic file writer, preview token/confirmation, production restore integration and actual app upgrade remain pending.
+
+### Candidate application session
+
+`planning-session.rkt` owns an existing explicitly prepared V6 candidate connection, rejects missing paths and V5, enables foreign-key enforcement and validates live logical consistency before accepting commands. Backup exchange size/row limits do not govern opening a database. It serializes calls under a per-session semaphore, exposes typed planning rows/state and a closed command vocabulary, and rejects access after close. The snapshot currently exposes identity, title, project, plan and completion state; full detail fields, typed transport DTOs, file-level backup UX and production database cutover remain pending. The session is not an RPC endpoint and is not exposed to untrusted clients. Restore must be authorized by the host before dispatch. Candidate connection ownership is single-session; cross-process concurrent writers are not supported.
+
+### Candidate detail and DTO boundary
+
+The application session now reads complete task details and saves the title, project, plan, notes, priority, tags, subtasks, URL and deadline-associated reminder time in one transaction. Completion, creation date and successor metadata remain server-owned. `planning-wire.rkt` defines explicit camelCase JSON objects, null optional fields and strict editable-field allowlists. It exposes snapshot/detail encoding and validated detail save, not a registered RPC or a generated client. Both adapters still require integration. Existing v5 RPC and runtime are untouched.
+
+### Candidate RPC vertical slice
+
+`planning-rpc/json` in `planning-wire.rkt` accepts a host-bound candidate session and a closed method vocabulary: snapshot, detail, create, save, complete, reopen, focus, delete. It validates exact request fields and positive JS-safe IDs, returns JSON values, and never opens files or restores backups on behalf of callers. It is an in-process handler, not a registered Glaze route or a Rivet transport. The candidate test serializes real JSON in both directions and exercises capture, detail edits, completion replay and reopen persistence. Focus is currently a toggle, so transport retries must not blindly replay it. Host authorization, session generation guards and adapter registrations remain required.
+
+Candidate undo is a single in-memory, session-scoped record of the deleted task, plan and focus rows. It preserves the original task ID, creation/completion metadata and historical successor reference without replacing unrelated rows. Restoring after project removal detaches the task; focus restoration uses free slots only and never evicts subsequent choices. A later successful deletion, backup restore or close invalidates the record. Undo is not persisted across process restart or included in backups. Existing V5 behavior is unchanged.
+
+Candidate `task_order(task_id,rank)` stores global manual order; unranked new tasks follow ranked tasks by ID. V2 exports `task_order` as `[task_id,rank]` rows. Older candidate V2 backups without this optional field restore with default order. Duplicate ranks and dangling IDs are rejected. Delete removes rank; undo restores it only when available. Unreleased V6 checkpoints receive the additive table on explicit migration/session open. No V5 change.
+
+### Live integrity versus backup exchange limits
+
+The 5 MiB, 10,000-task and other array size limits protect the bounded JSON exchange path; they are not limits on how many tasks may exist in an active database. Candidate session open validates row shapes, fields, relationships, uniqueness, dates and sequence invariants from one consistent SQLite snapshot, without serializing the whole database as JSON or enforcing exchange-only row counts. Export and import still enforce their original limits. An oversized logical backup fails explicitly without mutating the database; the active database remains accessible. Scalable full-database backup and restore are separate release work; this slice does not introduce a new backup format.
+
+### Candidate full-database snapshots
+
+For trusted local files, the host-neutral snapshot API exports a standalone SQLite V6 snapshot without applying the bounded JSON exchange's size or row limits. The session holds its mutation lock while SQLite executes VACUUM INTO a fresh file in a private sibling staging directory. Before publishing, the copy must pass SQLite integrity_check, foreign_key_check, V6 version and live logical validation. The destination and its journal sidecars must not exist; publication uses a non-replacing rename. Failed validation or publication cleans only the owned staging directory. The source remains open and is not modified by the export. No copying of active WAL files.
+
+Recovery from a trusted, standalone snapshot opens it read-only, verifies it and uses the same staging and validation path to create a **new** database. Neither source nor existing destination is overwritten. A snapshot accompanied by SQLite journal/WAL/SHM sidecars is rejected for recovery. This is a local recovery mechanism, not an authenticated import of arbitrary SQLite schemas, synchronization, or in-place replacement. No file paths are added to the wire dispatcher. Native picker/confirmation, platform storage permissions, crash-durability and production activation remain to be qualified. The existing bounded JSON exchange remains unchanged.
+
+### Candidate V5 copy-upgrade
+
+The trusted local `prepare-v6-copy!` interface requires a closed, standalone V5 source with no journal/WAL/SHM sidecars and a new destination path. It reads the source read-only, verifies SQLite physical integrity and foreign-key references, produces a private SQLite snapshot, and migrates only that staged copy. Exact legacy list/task rows and their AUTOINCREMENT sequence high-water marks must remain unchanged by migration. The migrated copy must then pass V6 logical/physical validation before non-replacing publication. Failure cleans the owned staging area without replacing the source or an existing destination. No configuration switch, in-place schema upgrade, synchronization or public file-path RPC is introduced. Hosts must coordinate exclusive offline upgrade and explicit activation separately. Legacy time-only compatibility (#173) and all stacked acceptance gates remain required before production cutover.
+
+### Candidate database activation and request isolation
+
+The host-neutral `planning-manager.rkt` owns a single active V6 session behind a manager semaphore. A trusted host activates an existing prepared database by path; the new session opens and validates before the old session is retired. A rejected target does not change the active selection or generation. Opening the same file identity is a no-op. Successful selection changes and closing the active session advance the manager-local generation; all managed wire calls carry the generation observed by the host. A stale generation is rejected before accessing any task ID, and dispatch holds the manager lock for the entire wire operation. This prevents delayed edits, completion, undo and reminder acknowledgements for one database from being routed into a different one. Tokens are scoped to one manager instance and must not be reused across process restarts. Trusted host adapters must own selection, authorization and persistent configuration; no filesystem path is accepted from the wire. This is an in-memory candidate activation boundary, not production configuration switching or a migration of the existing V5 host.
+
+### Candidate persistent selection
+
+An opt-in planning manager accepts a trusted host-private selection file, separate from V5 `config.ini`. Its version-1 JSON object contains exactly format `taskly-planning-selection`, version 1 and an absolute database path. An absent file means no selection; malformed, inaccessible, missing-target or non-V6 selections fail explicitly, with no default database creation or silent fallback. On activation, the new session validates first, then the selection is written in a private sibling staging directory and atomically renamed over an existing valid selection file (or published without replacement if absent). Failure before publication leaves the existing session and generation unchanged. Publication commits the selection; old-session retirement is subsequent cleanup. Closing a manager retains the path for explicit restore on restart. No V5 config change, public file-path RPC, process-spanning generation token, multi-writer selection support or power-loss durability claim. Hosts must place the selection file in their private application configuration directory and exclusively own it.
+
+### Legacy time-only compatibility
+
+V5 CLI `--clear-due` clears only the date. A valid legacy HH:mm with no due_date is therefore preserved in migration and V1/V2 backup round trips, not treated as corrupt data. V6 reminders require a deadline; a time-only value is dormant. Detail edits may retain an unchanged existing dormant value or explicitly remove it, but cannot create or change a time-only reminder. Explicit plan clearing retains the existing candidate rule of clearing reminder time. No new time-only scheduling semantics or V5 changes.
+
+### Development Glaze candidate host binding
+
+The existing authenticated `planning_candidate` host route retains its outer method/args signature. With TASKLY_E2E=1 and TASKLY_PLANNING_CANDIDATE set by the host, an empty status call activates the host-selected existing V6 database and returns enabled plus its manager-local generation. Other calls require exactly generation and payload; the server rejects unbound, disabled, stale or changed-host-path requests before executing a business operation. Only status can bind a new host path. The development workspace retains the observed generation for the page lifetime and must not retry stale operations with a new generation. The business worker serializes candidate dispatch and teardown. No page-supplied database paths, production V5 route changes, native picker, persistent startup activation or user-facing release are introduced.
+
+### Development host persistent startup
+
+With the existing TASKLY_E2E=1 gate, the host may additionally set TASKLY_PLANNING_SELECTION to a private selection metadata path. An explicit TASKLY_PLANNING_CANDIDATE opens a prepared V6 file and persists the selection; without the explicit override, status restores the validated saved path. Missing metadata means no selection; invalid metadata or a missing/non-V6 target fails without creating a database or falling back. Once bound, the selection metadata location is fixed for the adapter lifetime. Close retains the selection, invalidates the generation and requires a fresh status before commands. The verifier now opens its separate V6 fixture from persisted metadata through the actual Glaze window. This is still development-only, not normal startup or native picker integration. V5 config remains untouched.

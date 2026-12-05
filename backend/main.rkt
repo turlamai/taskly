@@ -2,14 +2,8 @@
 
 ;; Taskly glaze backend (#141) — the single web UI's backend adapter.
 ;;
-;; The Racket engine (racket/taskly) is unchanged: this module loads the
-;; production backend, drives it over real in-process RVT1 frames
-;; (backend/rvt1.rkt) and exposes every registered RPC 1:1 as a typed
-;; glaze route. rivet-schema.json remains the single source of the RPC
-;; contract — backend/wire-codec.rkt converts camelCase JSON DTOs to the
-;; schema's field-ordered wire values and back, and
-;; scripts/check-rpc-surface.py gates this route surface against it.
-;;
+;; Glaze routes call business handlers directly, without a pipe or handshake.
+;; DTO conversion is migrated separately.
 ;; Run:  pnpm --filter @taskly/desktop build   (once)
 ;;       racket backend/main.rkt
 ;; Dev:  raco glaze dev  /  TASKLY_TRANSPORT=http for the HTTP adapter.
@@ -33,17 +27,12 @@
          json
          "../racket/taskly/config.rkt" ; read-config / config-language (host prefs)
          "../racket/taskly/version.rkt"
-         ;; Static require: registration happens at load time AND raco exe
-         ;; embeds the engine for packaged builds (a runtime dynamic-require
-         ;; cannot resolve source paths inside the distribution).
+         ;; Static require embeds the business functions in packaged builds.
          (prefix-in engine: "../racket/taskly/backend.rkt")
-         "rvt1.rkt"
-         "wire-codec.rkt")
+         "business-api.rkt")
 
 ;; The route list schema tooling reads (glaze.rktd points here).
-;; start-engine! wires the codec to the in-process RVT1 transport — the
-;; app entry and the real-window verifier both call it; schema checks
-;; load this module without starting anything.
+;; The route schema can load without starting a window.
 (provide api start-engine!
          event-bus
          install-host! host-teardown!
@@ -58,41 +47,124 @@
 ;; The engine publishes `changed` on every mutation (publish! in
 ;; racket/taskly/backend.rkt); relay it onto the glaze bus so both the
 ;; native GLZ1 carrier and the HTTP SSE endpoint push it to every window.
-;; Payloads must be JSON-serializable: the engine DTO can carry #<void>
-;; for unset optionals, which would kill an SSE connection mid-stream, so
-;; normalize recursively (void → null) before broadcasting.
-(define (json-safe v)
-  (cond
-    [(void? v) 'null]
-    [(hash? v)
-     (for/hash ([(k val) (in-hash v)])
-       (values (if (symbol? k) k (json-safe k)) (json-safe val)))]
-    [(list? v) (map json-safe v)]
-    [(pair? v) (cons (json-safe (car v)) (json-safe (cdr v)))]
-    [else v]))
-(set-event-handler!
- (lambda (payload)
-   (bus-broadcast! bus 'changed (json-safe payload))))
+(engine:set-change-handler!
+ (lambda (_snapshot)
+   (bus-broadcast! bus 'changed 'null)))
 
-;; ---- typed RPC surface (1:1 with rivet-schema.json) ----------------------
-;; Structured DTOs (records/lists) ride GValue at the transport boundary;
-;; their shapes are enforced by the schema-driven codec, and the surface
-;; gate keeps names/arity/scalar types aligned with rivet-schema.json.
+;; ---- Glaze native business record declarations --------------------
+(define TAppInfo
+  (grecord "AppInfo"
+           "version" GString
+           "platform" GString
+           "architecture" GString
+           "databasePath" GString
+           "configPath" GString))
+
+(define TBackupPreview
+  (grecord "BackupPreview"
+           "format" GString
+           "version" GInt64
+           "listCount" GInt64
+           "taskCount" GInt64))
+
+(define TQuickAddParse
+  (grecord "QuickAddParse"
+           "text" GString
+           "dueDate" (goptional GString)
+           "dueTime" (goptional GString)))
+
+(define TSubtask
+  (grecord "Subtask"
+           "text" GString
+           "done" GBool))
+
+(define TTask
+  (grecord "Task"
+           "id" GInt64
+           "listId" GInt64
+           "listName" (goptional GString)
+           "text" GString
+           "completed" GBool
+           "dueDate" (goptional GString)
+           "dueTime" (goptional GString)
+           "notes" (goptional GString)
+           "createdAt" GString
+           "priority" GInt64
+           "tags" (glist GString)
+           "subtasks" (glist TSubtask)
+           "url" (goptional GString)))
+
+(define TReminderDecision
+  (grecord "ReminderDecision"
+           "token" GString
+           "kind" GString
+           "count" GInt64
+           "task" (goptional TTask)))
+
+(define TSettings
+  (grecord "Settings"
+           "language" GString
+           "theme" GString
+           "closeToTray" GString
+           "lastSelectedListId" GInt64
+           "databasePath" GString
+           "databaseName" GString
+           "defaultListId" GInt64))
+
+(define TSmartCounts
+  (grecord "SmartCounts"
+           "today" GInt64
+           "planned" GInt64
+           "all" GInt64
+           "completed" GInt64))
+
+(define TTodoList
+  (grecord "TodoList"
+           "id" GInt64
+           "name" GString
+           "icon" (goptional GString)
+           "color" (goptional GInt64)
+           "pendingCount" GInt64))
+
+(define TSnapshot
+  (grecord "Snapshot"
+           "counts" TSmartCounts
+           "lists" (glist TTodoList)
+           "tasks" (glist TTask)))
+
+(define TUpdateCheck
+  (grecord "UpdateCheck"
+           "status" GString
+           "error" (goptional GString)
+           "currentVersion" GString
+           "availableVersion" (goptional GString)
+           "build" (goptional GInt64)
+           "publishedAt" (goptional GString)
+           "installer" (goptional GString)
+           "sizeBytes" (goptional GInt64)))
+
+(define TUpdateState
+  (grecord "UpdateState"
+           "phase" GString
+           "percent" GInt64
+           "message" (goptional GString)
+           "downloadedPath" (goptional GString)
+           "availableVersion" (goptional GString)))
 
 (define-api-routes api
   ;; health
-  [(POST "api/health" #:returns (grecord "Health" "ok" GString "version" GString))
+  [(POST "api/health" #:returns (grecord "Health" "ok" GBool "version" GString))
    (health)
    (hasheq 'ok #t 'version app-version)]
 
   ;; database lifecycle
-  [(POST "api/rpc/open_database" #:returns GValue)
+  [(POST "api/rpc/open_database" #:returns TSnapshot)
    (openDatabase [path GString])
    (rpc/json "open_database" (hasheq 'path path))]
-  [(POST "api/rpc/create_database" #:returns GValue)
+  [(POST "api/rpc/create_database" #:returns TSnapshot)
    (createDatabase [folder GString] [name GString])
    (rpc/json "create_database" (hasheq 'folder folder 'name name))]
-  [(POST "api/rpc/migrate_database" #:returns GValue)
+  [(POST "api/rpc/migrate_database" #:returns TSnapshot)
    (migrateDatabase [folder GString])
    ;; Actionable collision refusal before any write (PRODUCT-SPEC §6):
    ;; the engine's copy failure would surface as a raw internal error.
@@ -100,7 +172,7 @@
    (when (file-exists? target)
      (bad-param (format "target folder already holds a database: ~a" (path->string target))))
    (rpc/json "migrate_database" (hasheq 'folder folder))]
-  [(POST "api/rpc/close_database" #:returns GValue)
+  [(POST "api/rpc/close_database" #:returns GNull)
    (closeDatabase)
    (rpc/json "close_database" (hasheq))]
   [(POST "api/rpc/default_database" #:returns GString)
@@ -108,39 +180,39 @@
    (rpc/json "default_database" (hasheq))]
 
   ;; snapshot / tasks
-  [(POST "api/rpc/load_snapshot" #:returns GValue)
+  [(POST "api/rpc/load_snapshot" #:returns TSnapshot)
    (loadSnapshot [view GString] [listId (goptional GInt64)] [showCompleted GBool])
    (rpc/json "load_snapshot"
              (hasheq 'view view 'listId listId 'showCompleted showCompleted))]
-  [(POST "api/rpc/add_task" #:returns GValue)
+  [(POST "api/rpc/add_task" #:returns TTask)
    (addTask [text GString] [listId (goptional GInt64)]
             [dueDate (goptional GString)] [dueTime (goptional GString)]
             [notes (goptional GString)])
    (rpc/json "add_task"
              (hasheq 'text text 'listId listId 'dueDate dueDate
                      'dueTime dueTime 'notes notes))]
-  [(POST "api/rpc/update_task" #:returns GValue)
-   (updateTask [task GValue])
+  [(POST "api/rpc/update_task" #:returns TTask)
+   (updateTask [task TTask])
    (rpc/json "update_task" (hasheq 'task task))]
-  [(POST "api/rpc/update_task_text" #:returns GValue)
+  [(POST "api/rpc/update_task_text" #:returns TTask)
    (updateTaskText [id GInt64] [text GString])
    (rpc/json "update_task_text" (hasheq 'id id 'text text))]
-  [(POST "api/rpc/set_completed" #:returns GValue)
+  [(POST "api/rpc/set_completed" #:returns TTask)
    (setCompleted [id GInt64] [completed GBool])
    (rpc/json "set_completed" (hasheq 'id id 'completed completed))]
   [(POST "api/rpc/delete_task" #:returns GBool)
    (deleteTask [id GInt64])
    (rpc/json "delete_task" (hasheq 'id id))]
-  [(POST "api/rpc/search_tasks" #:returns GValue)
+  [(POST "api/rpc/search_tasks" #:returns (glist TTask))
    (searchTasks [keyword GString])
    (rpc/json "search_tasks" (hasheq 'keyword keyword))]
 
   ;; lists
-  [(POST "api/rpc/create_list" #:returns GValue)
+  [(POST "api/rpc/create_list" #:returns TTodoList)
    (createList [name GString] [icon (goptional GString)] [color (goptional GInt64)])
    (rpc/json "create_list" (hasheq 'name name 'icon icon 'color color))]
-  [(POST "api/rpc/update_list" #:returns GValue)
-   (updateList [item GValue])
+  [(POST "api/rpc/update_list" #:returns TTodoList)
+   (updateList [item TTodoList])
    (rpc/json "update_list" (hasheq 'item item))]
   [(POST "api/rpc/delete_list" #:returns GBool)
    (deleteList [id GInt64])
@@ -150,12 +222,12 @@
   [(POST "api/rpc/parse_due" #:returns GString)
    (parseDue [expression GString])
    (rpc/json "parse_due" (hasheq 'expression expression))]
-  [(POST "api/rpc/parse_quick_add" #:returns GValue)
+  [(POST "api/rpc/parse_quick_add" #:returns TQuickAddParse)
    (parseQuickAdd [text GString])
    (rpc/json "parse_quick_add" (hasheq 'text text))]
 
   ;; reminders
-  [(POST "api/rpc/reminder_decisions" #:returns GValue)
+  [(POST "api/rpc/reminder_decisions" #:returns (glist TReminderDecision))
    (reminderDecisions [startup GBool])
    (rpc/json "reminder_decisions" (hasheq 'startup startup))]
   [(POST "api/rpc/acknowledge_reminder" #:returns GBool)
@@ -163,10 +235,10 @@
    (rpc/json "acknowledge_reminder" (hasheq 'token token 'phase phase))]
 
   ;; settings
-  [(POST "api/rpc/get_settings" #:returns GValue)
+  [(POST "api/rpc/get_settings" #:returns TSettings)
    (getSettings)
    (rpc/json "get_settings" (hasheq))]
-  [(POST "api/rpc/set_setting" #:returns GValue)
+  [(POST "api/rpc/set_setting" #:returns TSettings)
    (setSetting [key GString] [value GString])
    (rpc/json "set_setting" (hasheq 'key key 'value value))]
   [(POST "api/rpc/get_setting" #:returns GString)
@@ -177,24 +249,24 @@
   [(POST "api/rpc/export_backup" #:returns GInt64)
    (exportBackup [path GString])
    (rpc/json "export_backup" (hasheq 'path path))]
-  [(POST "api/rpc/preview_backup" #:returns GValue)
+  [(POST "api/rpc/preview_backup" #:returns TBackupPreview)
    (previewBackup [path GString])
    (rpc/json "preview_backup" (hasheq 'path path))]
-  [(POST "api/rpc/restore_backup" #:returns GValue)
+  [(POST "api/rpc/restore_backup" #:returns TSnapshot)
    (restoreBackup [path GString])
    (rpc/json "restore_backup" (hasheq 'path path))]
 
   ;; updates
-  [(POST "api/rpc/check_updates" #:returns GValue)
+  [(POST "api/rpc/check_updates" #:returns TUpdateCheck)
    (checkUpdates)
    (rpc/json "check_updates" (hasheq))]
-  [(POST "api/rpc/start_download" #:returns GValue)
+  [(POST "api/rpc/start_download" #:returns GNull)
    (startDownload)
    (rpc/json "start_download" (hasheq))]
-  [(POST "api/rpc/update_state" #:returns GValue)
+  [(POST "api/rpc/update_state" #:returns TUpdateState)
    (updateState)
    (rpc/json "update_state" (hasheq))]
-  [(POST "api/rpc/app_info" #:returns GValue)
+  [(POST "api/rpc/app_info" #:returns TAppInfo)
    (appInfo)
    (rpc/json "app_info" (hasheq))]
 
@@ -244,6 +316,12 @@
    (define wv (unbox capture-wv))
    (when (and wv (not (webview-closed? wv))) (webview-close wv))
    #t]
+
+  ;; Development candidate only. Uses the existing authenticated Glaze
+  ;; carrier and the persistent business worker. No path from the page.
+  [(POST "api/host/planning_candidate" #:returns GValue)
+   (planningCandidate [method GString] [args GValue])
+   (planning-candidate/json method args)]
 
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
   ;; The web UI carries an in-page journey harness (#e2e) because glaze
@@ -510,6 +588,7 @@
     (host-apply-shortcut! (config-ref (read-config) "global-quick-add" ""))))
 
 (define (host-teardown!)
+  (close-planning-candidate!)
   (hotkey-unregister-all!)
   (define t (unbox tray-handle))
   (when t (with-handlers ([exn:fail? (lambda (_) (void))]) (tray-close t)))
@@ -519,8 +598,7 @@
 
 (define (start-engine!)
   (unless engine-started?
-    (set-rvt1-call! rvt1-call)
-    (start-rvt1!)
+    (start-business-worker!)
     (set! engine-started? #t)))
 
 (module+ main

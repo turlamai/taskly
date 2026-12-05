@@ -140,3 +140,115 @@
 | `.tile[aria-current="true"] .count` | 新规则：用 `--ink2` | 同 | 选中磁贴的底色从 `--surface` 换成 `--sel`，叠在侧栏上：计数用 `--ink3` 亮 4.16 / 暗 4.32 → `--ink2` 亮 4.93 / 暗 5.80 |
 
 没有做的：`--accent`（亮 `#C94F30`）保持不变。状态栏 ghost 按钮那一处已由 `--accent-text`（上节，4.85:1）解决，不再压暗主强调色；主按钮白字 4.52:1 已过 4.5 的底线，留待核心屏打磨轮一并看。`!!` 是纯符号字形，不进渲染脚本的文字对统计，数值按公式单独核对。
+
+
+## 取消独立的启动页：主窗口自带「没有数据库」状态 — 2026-11-27（家族规范 `2026-11-26-temperament-profiles`）
+
+起始 SHA `0f66823`。owner 先提的是「首页太空，借鉴 Obsidian 的 vault 切换器，多个数据库列在首页」；按这个方向做的选择器原型（520 宽卡片 + 数据库列表）owner 看过后否决：页面太多、看着丑。改为 owner 的第二个方向：**不要这么多页面，默认就是主界面，没有数据库时在主界面里显示另一种状态**。
+
+**判断**：第二个方向对，而且比第一个更省。少一个页面（启动页）和一套独立 UI（恢复块）；空态出现在任务将来所在的位置，动作就在视线落点；也不需要「最近数据库列表」这个引擎契约。
+
+**结构**（`design/prototype/database-flow.{js,css}`、`main-window.html`，入口 `?db-state=empty | missing`）：
+
+| 状态 | 主画布 | 侧栏 | 动作 |
+|---|---|---|---|
+| 首次使用 `empty` | 居中：标题「还没有任务数据库」+ 一句话 | 只剩导航骨架（磁贴与清单隐藏），底部显示「尚未打开数据库」 | 创建数据库…（主）/ 打开已有数据库… |
+| 上次的找不到 `missing` | 标题「找不到上次的数据库」+ 一句话 + 等宽路径 | 同上 | 重新定位…（主）/ 重试 / 打开已有数据库… |
+| 已打开 | 任务界面 | 完整 | 侧栏底部的数据库名是一个菜单：新建… / 打开已有… / 迁移到其他文件夹… / 所在文件夹 |
+
+- 画布空态不加卡片、不加边框：标题 16/600，说明 14、行高 1.6、最大宽 420，路径 12 等宽。按钮 36 高。
+- 没有数据库时隐藏页头、筛选条、快速添加和任务列表（它们都属于数据库）。
+- 创建 / 打开的常驻入口放在**侧栏底部的数据库名**上，没有放在右上角：右上角是搜索的位置，而新建 / 切换数据库是几周一次的动作，常驻在那里是噪声；数据库名本来就显示在那里，把它做成入口不增加元素。菜单向上展开，Escape 与点击外部关闭，焦点回到触发按钮；需要已打开数据库的两项在未打开时隐藏。
+- 不新建替代数据库、不自动打开别的库（PRODUCT-SPEC §2a 不变式）。
+
+**与 owner 提法的差别**：owner 说「统一从右上角创建数据库」，这里改成了侧栏数据库名菜单，理由见上。要移到右上角是一处改动。
+
+**owner 指出（第二轮）**：空态下侧栏底部显示「尚未打开数据库」位置不对。同意——那一行在无数据库时既不是内容（没有名字可显示）也不是必要入口（画布中央已有创建 / 打开），却占了最不起眼的角落。改为：无数据库时整个数据库名区域不显示，侧栏底部只留「设置」（首次使用前可能要先切语言或主题，所以侧栏骨架和设置保留）；数据库名菜单只在已打开时出现。
+
+**owner 指出（第三轮）**：创建对话框让用户手填保存文件夹。这是原型落后于实物——产品里路径只读、由「选择…」按钮调系统文件夹 / 文件选择框（`database-flow.ts`）。第一版照搬产品的「只读输入框 + 选择…按钮」，owner 再指出不优雅：一个意图占了两个控件，外加一句解释原型的帮助文字。改为位置本身就是控件（弹出式按钮：图标 + 位置或动作名 + 箭头），未选时写「选择文件夹…」，选后显示位置；删掉帮助文字和创建/打开/重新定位的说明句，只留迁移（下一步确认）与「所在文件夹」（原型替代行为）各一句；未选位置的报错改成只说下一步的一句话。产品的对话框也按此改（`database-flow.ts` 目前同样是只读框 + 按钮，描述句有四个 i18n 键），原型里的说明性文字不进产品。
+
+**原型里不真实的两处**：底部状态栏在空态仍显示「今天 · 0 项未完成」（主列表脚本写的，实现时置空）。原型里的「选择文件夹…」按钮不弹系统选择框，只返回一个示例位置。
+
+**未裁决，交由其他人接手（owner 2026-11-27）**：下面三条 owner 没有拍板，括号内是当前原型采用的方案与助手的建议，接手人可以改。
+
+- 入口位置：侧栏底部的数据库名菜单（当前方案；Obsidian 等也把切换放在左下角的名字上。另一种是 owner 提过的右上角）。
+- 空态措辞：现为「数据库是一个 SQLite 文件，放在你选择的文件夹里，由你保管。」；建议改成「任务保存在你电脑上的一个文件里，由你保管。」，去掉实现术语。
+- 空态是否垂直居中：当前居中，窄窗口顶对齐；建议保持。
+
+**接手后未做**：产品实现与验收旅程都还没开始。`apps/desktop/src/database-flow.ts` 的对话框仍是只读框 + 按钮加四句描述，按原型改成单一位置控件并删掉描述；PRODUCT-SPEC §2a「startup gate」与 §6 覆盖表要按「无独立启动页」改写；j13 / j14 验收旅程要跟着调整。原型入口：`design/prototype/main-window.html?db-state=empty`（首次使用）、`?db-state=missing`（上次的找不到）、无参数（已打开）。
+
+
+**实现进展（2026-11-30）**：PR #167 已提交主画布空态、恢复、侧栏入口、原生位置选择及 j13/j14 回归断言；仍需合并后验收、视觉核对与发布。保留当前侧栏入口方案。
+
+
+## 2026-12-03 — Planning-first prototype checkpoint (#169)
+
+Owner decision supersedes the historical mobile line above: Apple uses Rivet + shared SwiftUI after real-device qualification; Glaze remains desktop until the Apple Mac parity gate, and remains Windows/Linux thereafter. `prototype/planning.html` is the responsive next-generation review surface, with isolated CSS/JS and fixture storage. Existing mobile/desktop pages remain the v5 baseline until migration. Product behavior target: PRODUCT-SPEC §13. This is not a shipped feature claim. Compact/regular review sizes: 320, 390, 768, 1024 and 1440 CSS px; light/dark, keyboard/touch, empty/search/error/draft/recurrence paths. Theme and semantic colors reuse shared.css. Native components must map semantic tokens rather than duplicate business rules.
+
+Starting SHA: 38f80856ce764b1c4b53a31225c973d29d21a634. Family policy source blobs consulted: PORTFOLIO 5d51e402da8b58c03336f8ab17e39f2ed0827a47; PRODUCT-STANDARD 7adba7463e644a597b286dca9a5c07c736ab51f5; DOCUMENTATION-LANGUAGES d4a4de691a9284bf80d75eb31ed1dbf9501b2124. tlai-product skill and visual screenshot comparison unavailable in this connector session; do not close visual acceptance. Chinese prototype copy is an internal review surface; production bilingual parity remains required.
+
+
+### Daily-loop polish (owner approved, 2026-12-03)
+
+Today offers optional three-task focus, actual completion count and a read-only review with task-detail entry points. Overdue tasks always lead. No automatic schedule mutation during review. The product scope and sync/Agent trust boundaries are in PRODUCT-SPEC §13; neither is a simulated working service. Starting SHA ffefd85a96bebd765e16a299a3f9afd5aaa374d3; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Visual gate and tlai-product skill remain unverified.
+
+
+### Planning core handoff (2026-12-03)
+
+Starting SHA 67dea3cad5393bc723b7c3ca3a201456a98f8007; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Freeze the core design scope while the host-neutral Racket planning rules are implemented. Prototype remains a reference, not production logic. Visual comparison and tlai-product remain unavailable; do not close the visual gate. No database version change yet.
+
+### Persistence preparation
+
+Start 84f1c36d3e471d9e8801261fac1fb964c6a8c306. Family policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Prior head 12/12 checks passed. Isolated candidate migration and newer-version rejection added; v5 runtime unchanged for supported DBs. Visual gate still open.
+
+### Candidate completion and focus
+
+Start b71aa3b3b60bfd0ccb0126cd947af364aa04a380 (12/12 checks successful). Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added transaction-based completion, replay handling, focus and review candidate APIs and regression fixtures. No production V6 cutover. Visual gate remains open.
+
+### Candidate CRUD checkpoint
+
+Start 3e2fcfce6301d7bb03d7d278a94f1e7ddee61d3e; previous core failure was JSON hash equality (hasheq vs hash), corrected without weakening content assertion. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Candidate CRUD and project/area association tests added; v5 runtime and visual gate unchanged.
+
+### Candidate logical backup checkpoint
+
+Start d1beb65862cbab222bd0c8165de92ec2a062048c; prior CI still queued. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added v2 logical export/validation/restore, v1 conversion and rollback tests. No production activation. Visual gate remains open.
+
+### Application session checkpoint
+
+Start 73d7de9991f7b04bc19e81c408ac0b0f468afc9b; 12/12 prior checks successful. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Candidate session serializes commands and tests concurrent repeated completion, persistence, backup round trip and closed-session rejection. No transport or production migration enabled. Visual gate remains open.
+
+### Candidate detail/DTO checkpoint
+
+Start 3b6a027bfe09fda9e133159e6e4a84b2241fcfb9; prior session CI queued. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added atomic complete detail editing, explicit JSON DTO boundary and regression tests. No registered RPC, UI change or production migration. Visual gate remains open.
+
+### Real candidate workspace
+
+Starting SHA e8682971baaa545d0e94e43eb5f103a90b0fa9fc; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. The #planning boot path is a development-only Glaze workspace, importing the existing planning prototype CSS and using real candidate RPC calls (no fixture fallback). Includes capture, all planning views, project navigation, task completion/reopen, focus, review and basic atomic detail edit preserving hidden detail fields. Existing default boot and #capture/#e2e remain unchanged. No project mutation, delete/undo UI, manual order, search or full detail controls in this first slice; no production V6 activation. Family tlai-product skill and real-window visual acceptance remain unverified. New route/previous CI queued at start.
+
+### Candidate detail and project controls
+
+Starting SHA 20ffdab11503a348ea357f42067a752736c8c22d; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Fixed the reported TS2345 project-name inference error, exposed project CRUD through candidate RPC and connected task detail priority/tags/subtask checkboxes/link/reminder controls. Added RPC project detach test. The planning prototype remains visual authority; family skill and real-window comparison still unavailable. Candidate-only; no new production data path. Search, manual ordering, deletion/undo and real-window candidate acceptance remain pending.
+
+### Candidate search, sort and explicit deletion
+
+Starting SHA eee3f69f5e62859a6470ff18033a3352bfc41320; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Added host-neutral global literal case-insensitive title/notes/tag search (including completion history), JSON RPC and TS client, priority projection, desktop search/date/priority sorting and explicit confirmed permanent deletion. Search results do not inherit Today grouping; search capture returns to Inbox. No undo claim: safe reversible deletion preserving recurrence identity/focus still needs design and implementation. Candidate window acceptance, family tlai-product visual standard and production migration remain unverified. Prior CI queued at start.
+
+### Candidate deletion undo
+
+Starting SHA 713c5a862e9385bf203c76ab9c55827723810c6f; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Replaced permanent-delete button with session-scoped last-deletion undo. Exact SQL task and planning rows are restored transactionally with the original identity; unrelated subsequent edits remain intact. Focus restore uses available slots only; deleted projects are not resurrected. A later successful deletion, confirmed backup restore or session close invalidates undo. Added tests for recurring history, subsequent edits, project removal, stale token and restore invalidation. Candidate-only. Prior CI queued; visual standard and real-window candidate acceptance remain unverified.
+
+### Candidate manual order
+
+Starting SHA 4ac5c33b802e7dd8fa9e591e0b023e23d90ff32b; 12/12 previous CI green. Policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Manual order uses a global rank projected into each view, exchanging visible neighbors without disturbing hidden positions. Added task_order table, backup v2 optional array for older candidate payloads, deletion/undo handling, JSON command and accessible move buttons. Today groups remain separate; logbook/search do not expose reordering. Tests cover reopen, backup/restore, invalid IDs/ranks and undo. Visual gate and production migration remain open; previous true-window tests cover the existing UI, not #planning.
+
+### Candidate real-window acceptance
+
+Starting SHA 3209c65168a4775f7fb94de92eeb8cc4f46145f1; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Prior core and TS checks passed; 7/11 checks successful at slice start. Extended verify.rkt with separate V6 fixture, explicit candidate harness URL and independent required verdicts for DOM-driven capture, detail save, focus, deletion/undo and recurrence. Captures taskly-planning.png and retains all existing V5 journeys. Uses real embedded WebView and HTTP carrier; native GLZ1 carrier and human visual comparison remain unverified. No production activation. Family tlai-product skill remains unavailable.
+
+### Candidate acceptance extension
+
+Starting SHA 751656716fa5e99fe45b8320349f21884d8ab938; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Previous candidate CI queued at start. Extended required real-window journey with global notes search including completed history, clearing the search, persistent manual order through actual move controls, and cancel without persistence. Stable semantic DOM selectors are used by the harness; no mutation via verification RPC. Existing gates retained. No new runtime feature or production migration; actual window results and visual comparison remain pending.
+
+### Candidate shared reminder policy
+
+Starting SHA 53765116e9d8de7e2940cfb11551969631215917; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Reused reminder.rkt for V6 session due-task projection, startup summary, emission deduplication and acknowledgement phases. Candidate JSON poll uses one server clock sample; TS client exposes poll and acknowledgement. Tests cover timed eligibility, completed exclusion, recurring successor, deduplication and restore reset. No OS notification delivery or background polling implemented in this slice; existing V5 remains unchanged. Previous CI queued at start; real-window and visual gates remain open.

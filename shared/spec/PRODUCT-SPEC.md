@@ -11,7 +11,7 @@
 Taskly — a focused personal task manager in the spirit of macOS Reminders,
 macOS Reminders neutral palette (DESIGN-TOKENS), bilingual zh/en (runtime
 switchable), light/dark. Desktop today; iOS/iPadOS/Android later. Single
-SQLite file the user can place in a cloud-synced folder; agent-facing CLI
+local SQLite file under user control; no concurrent live-file sync claim; agent-facing CLI
 with the semantics in CLI-SPEC (the CLI runs from source today — the
 release packages don't include a standalone CLI binary yet; see the
 README's honest gaps).
@@ -49,18 +49,16 @@ operations (exclusive create, verify, copy-migrate, backup JSON); hosts own
 pickers, dialogs, reveal and the gate presentation. Filename conventions and
 the backup format live in DATA-FORMAT (§7 keys, §9 backup).
 
-- **Startup gate.** With no database recorded in config (`last-db-path`
-  empty), the main window shows the welcome gate instead of the task UI:
-  wordmark, headline, one-line description and two actions — 创建数据库 /
-  Create Database, 打开已有数据库… / Open Existing Database… — plus the
-  principle line (no account, no cloud; the data's location and sync
-  belong to the user). Sidebar and task interactions stay inert until a
-  database is open (§3).
+- **Startup canvas state (#161).** With no database recorded in config
+  (`last-db-path` empty), the main shell remains mounted with an inert
+  sidebar navigation skeleton and a canvas containing a description and
+  actions to create or open a database. Task surfaces are hidden until
+  a database is open; Settings remains reachable.
 - **Recovery gate.** When the recorded database cannot be opened (missing,
   moved, unreadable, not a Taskly database), the gate shows the recovery
-  block: 找不到上次的数据库 / Can't find your last database, the recorded
-  path, an explanation, and two actions — 重新定位… / Relocate… and 重试 /
-  Retry. It **never** creates a replacement database automatically and
+  canvas state: 找不到上次的数据库 / Can't find your last database, the recorded
+  path, an explanation, and actions to relocate, retry or explicitly open
+  another existing database. It **never** creates a replacement database automatically and
   never silently switches databases. Relocate opens a file dialog for the
   original file; the host reopens only after the core verifies the picked
   file is a Taskly database. Retry re-attempts the recorded path (e.g.
@@ -71,6 +69,10 @@ the backup format live in DATA-FORMAT (§7 keys, §9 backup).
   target is rejected with an actionable error and nothing is written. On
   success the new empty database opens and is recorded as the last
   database. A failed create leaves the previous state untouched.
+- **Database disclosure.** When connected, the sidebar database name opens a
+  disclosure containing create, open, migrate and reveal. Escape closes it
+  and restores focus. Database dialogs use one location button showing the
+  selected path and opening the native picker.
 - **Open.** Platform file dialog (`*.db *.sqlite *.sqlite3`). Opening a
   verified database records it; a failure keeps the current database.
 - **Migrate (two-step, all-or-nothing).** Step 1 collects a target folder;
@@ -479,3 +481,32 @@ language through the platform culture/locale formatter (zh-CN / en-US).
   DESC within the view for determinism.
 - GUI has no search field (CLI-only search): the app **adds** a search
   field (product decision, flagged as an intentional delta from 0.6.4).
+
+
+## 13. Planning-first design target (#169; not yet implemented)
+
+This section defines the next product design, not the current v5 storage or release contract. The interactive review surface is `design/prototype/planning.html`; existing v5 acceptance remains required until a compatible migration lands.
+
+- Inbox is a capture state, not a mandatory user-created list. Global quick add defaults to Inbox; a selected project captures into that project as Anytime, Today captures with local today's start date. Someday explicitly defers execution and cannot hold a deadline or active recurrence until rescheduled. Upcoming is a chronological view of future starts/deadlines. Anytime contains actionable unscheduled tasks. Logbook contains completed occurrences with completion dates. Search includes completed items; a task may appear in multiple smart views, never twice in one view.
+- Start date answers when work becomes actionable; deadline answers when it must finish. Today includes actionable started tasks and due/overdue deadlines; a future start alone must not mark a task overdue. A deadline before start is invalid. Inbox and Someday cannot carry a deadline or recurrence before triage/rescheduling. Dates are local civil days. Optional fields stay hidden until needed. Quick add must not pretend to parse new date syntax before the shared parser supports it.
+- Areas organize projects, projects organize tasks. Existing lists migrate to projects without loss of IDs, name, icon or color. A task may have no project; tags remain orthogonal. Do not require hierarchical organization to capture a task. Project rename and area reassignment preserve IDs; duplicate names in the same area are rejected. Removing a project requires explicit confirmation and detaches its tasks without deleting them or altering dates/completion. Manual reorder operates only on the visible unfinished group, preserving unrelated task positions; priority sorting is a presentation choice. Quick schedule actions modify the detail draft only until Save.
+- Recurrence is a separate rule, initially daily/weekly/monthly on scheduled civil dates; completion retains a logbook occurrence and creates exactly one next occurrence in a transaction. Skip missed dates to the next future start. Monthly clamps to the valid calendar day and retains the original anchor across short months. Deadline offset follows the occurrence; reopening a completed recurring occurrence needs an explicit transactional decision rather than silently duplicating its successor. Prototype blocks reopening such an occurrence. Reminder delivery, custom intervals, end rules, and platform notification permissions require further contract and tests.
+- Apple compact-width navigation uses Inbox/Today/Upcoming/Browse, with projects, remaining smart views and settings available in Browse; regular-width iPad and Mac use a sidebar. Native layout follows size class, Dynamic Type and platform conventions; Glaze shares the same semantic behavior. Both use existing color tokens and progressive disclosure, accessible focus, and visible errors. Prototype detail uses explicit Save/Cancel for the planning draft; product implementation must reconcile this with existing per-field autosave before changing current behavior.
+- Migration gate: no destructive conversion of v5 due_date into a deadline/start without an approved compatibility mapping; add schema migration, backup version handling and cross-host tests before shipping. Preserve CLI old meanings and existing backup import. No raw WAL synchronization; multi-device sync is a separate design. No new mobile platform claim until device and store acceptance.
+
+Acceptance design cases: capture without classification; triage into a project; today/start vs deadline; overdue across midnight; deferred task rescheduled; future grouping; completed logbook; recurring completion exactly once; monthly boundary/leap-year and original anchor; delete/undo; cancel draft and validation error; light/dark, compact/regular layouts, keyboard/touch/VoiceOver, offline restart; v5 fixture upgrade and old backup import. Prototype fixture evidence is not runtime evidence.
+
+### Daily planning and review
+
+Today is the primary execution view. Explicit optional daily focus (zero to three eligible tasks) is separate from priority, scheduling and deadlines. Overdue obligations remain visible first; focus choices do not hide other tasks. Completed focus choices count toward that day's selection until removed; a new local day starts with no inherited selections. Review reports actual completions on the selected local day, remaining Today tasks and unprocessed Inbox; it never silently reschedules, marks complete or creates tasks. No streaks, scores or guilt-inducing prompts. The prototype supports reviewing task detail directly. Progress is actual completion count, not a percentage with a moving denominator.
+
+### Product scope and external trust boundaries
+
+Human-first, calm personal planning is the primary loop; no team chat, enterprise approval engine or compulsory chatbot. Local data remains usable without an account or network. Synchronization is a separate implementation gate: stable cross-device identities, per-operation idempotency, conflict detection/explicit resolution, deletion tombstones, encryption and recovery, offline edits and visible last successful sync. Never sync a live SQLite WAL database as the mechanism. No sync controls may report success before a real service exists. Agent integration is opt-in, scoped to a chosen database/project, uses the same validated commands as human clients, and records origin, idempotency key and audit history. Destructive/bulk actions need explicit authorization; externally generated text is not authority. Agent status must be grounded in actual execution evidence, not inferred from a task checkbox. No remote execution or AI credentials in this prototype. Both tracks need their own acceptance before public claims.
+
+
+Implementation checkpoint: the Racket host-neutral planning module is now
+introduced with pure validation, civil-date view membership, recurrence,
+focus selection and legacy projection tests. No persistent schema, public
+RPC, UI integration or release behavior changes in this slice. DATA-FORMAT
+§10 records the proposed non-destructive migration mapping.

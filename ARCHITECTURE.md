@@ -1,4 +1,4 @@
-# Taskly Architecture — Shared Racket Core + Single glaze Host
+# Taskly Architecture — Shared Racket Core, Glaze Desktop and Apple Native
 
 > Status: **Mainline** — the glaze rewrite (issue #141) is the product line
 > (single `main` branch); one glaze host (web UI + thin native
@@ -6,11 +6,18 @@
 > history lives in git (the pre-rewrite native line ends at commit
 > `51c9c1c`; the three-native-host line ends with the glaze rewrite).
 
-## Decision
+## Owner decision — 2026-12-03 (#168)
+
+Apple native delivery uses Rivet + SwiftUI for iOS/iPadOS, then macOS after device qualification and parity. Existing Glaze macOS remains the released line until that gate; Windows and Linux retain Glaze. Both presentation lines consume the same Racket domain functions, DTOs and SQLite format. No cross-framework dependency in either host. Mobile imports `business-backend.rkt` without the desktop updater; the desktop composition `backend.rkt` preserves its existing exports. App Store builds must not include desktop executable-download/update machinery. Rivet mobile is experimental: simulator RPC evidence exists; Taskly database round trips, physical device signing, offline operation, launch latency and App Store qualification remain open. Do not advertise mobile support yet.
+
+Product evolution precedes large UI porting: specify Inbox, start versus deadline, deferred/Someday tasks and recurring tasks before any schema change; preserve old database/backup/CLI semantics with migration tests. Share SwiftUI components among Apple platforms, adapt navigation to size class, retain separate Glaze presentation for non-Apple desktops. No raw active WAL file synchronization; coordinated launch does not imply realtime sync.
+
+## Decision (desktop baseline)
 
 Taskly converged from three duplicated application implementations toward
-one Racket application core connected to a single first-party host through
-Rivet (typed RPC contract) and glaze (window/tray/hotkey/autostart runtime).
+one Racket application core connected to a single Glaze host through
+Glaze's typed routes and event bus. A persistent business worker owns SQLite
+connections and updater lifetimes; no secondary RPC transport is used.
 
 The product rule is:
 
@@ -31,12 +38,12 @@ quick-capture window).
 | reminder eligibility, startup summary, session de-duplication and handoff state | Racket core |
 | task/list state transitions | Racket core |
 | CLI semantics and exit classification | Racket core |
-| RPC/state/events contract, typed DTO schema | Rivet (`rivet-schema.json`) |
-| Racket CS embedding/lifecycle, typed routes, RVT1 transport | glaze adapter (`backend/`) |
+| RPC/state/events contract, typed DTO schema | Glaze (`glaze-schema.json`) |
+| Racket CS embedding/lifecycle, typed routes, GLZ1 transport | glaze adapter (`backend/`) |
 | view composition, drafts, autosave, undo staging | web UI (`apps/desktop/`) |
 | IME, keyboard, accessibility | web platform (single host, all OSes) |
 | file dialogs, tray, global hotkey, autostart, capture window | glaze thin host (`backend/`) |
-| signing/package/update integration | glaze build + release tooling (feed stays rivet format) |
+| signing/package/update integration | glaze build + release tooling (compatible schema-1 feed) |
 
 ## Target data flow
 
@@ -53,17 +60,17 @@ Store (snapshot + staged delete + preview generation)
 Generated typed client (packages/core/src/rpc.ts)
     │  native GLZ1 carrier ── or ── HTTP fetch (dev adapter)
     ▼
-glaze typed route (backend/main.rkt, 1:1 rivet-schema.json)
+glaze typed route (backend/main.rkt, 1:1 glaze-schema.json)
     │
     ▼
-In-process RVT1 pipe pair → embedded Racket Taskly service
+Persistent business worker → native Racket Taskly service
     │
     ├── validation / date / commands
-    ├── SQLite v4 repository
+    ├── SQLite v5 repository
     └── state + domain events (`changed` publish)
     │
     ▼
-Rivet response / glaze event bus (GLZ1 push or SSE)
+Glaze JSON response / event bus (GLZ1 push or SSE)
     │
     ▼
 Store refresh → render (search stays owner; drafts survive)
@@ -110,19 +117,20 @@ taskly/
 │   │   ├── reminder.rkt     # reminder decisions + delivery acknowledgement state
 │   │   ├── db.rkt
 │   │   ├── service.rkt
-│   │   ├── rivet-schema.rkt
-│   │   ├── backend.rkt      # Rivet backend entry (typed RPC surface)
+│   │   ├── dto.rkt
+│   │   ├── business-backend.rkt # Shared host-neutral business functions
+│   │   ├── backend.rkt      # Desktop composition, signed updater
 │   │   ├── cli.rkt          # agent CLI (taskly list|add|…)
 │   │   ├── updater.rkt      # update feed client (shared/spec/UPDATE.md)
 │   │   └── version.rkt
 │   └── tests/
 │       ├── core-test.rkt
 │       ├── backend-test.rkt
-│       ├── backend-wire-test.rkt
-│       ├── rivet-schema-test.rkt
+│       ├── business-contract-test.rkt
+│       ├── dto-test.rkt
 │       ├── updater-test.rkt
 │       └── cli-update-test.rkt
-├── backend/           # glaze adapter: typed routes, RVT1 pipes, thin host, e2e gate
+├── backend/           # glaze adapter: typed routes, persistent business worker, thin host, e2e gate
 │   └── tests/         # adapter contract test (headless, every platform)
 ├── apps/desktop/      # the single web UI (Vite + TS) + in-page acceptance harness
 ├── packages/core/     # generated rpc.ts + dual-transport bridge
@@ -132,10 +140,9 @@ taskly/
 ├── flatpak/           # Linux Flatpak packaging (glaze payload)
 ├── docs/              # user guides + handoff/benchmark notes
 ├── site/              # GitHub Pages product site
-├── rivet.rktd         # release identity metadata
-├── rivet-schema.json  # RPC contract (unchanged by the host rewrite)
-├── glaze-schema.json  # generated typed-route baseline
-├── rivet-acceptance.rktd  # executable acceptance contract
+├── product.rktd         # release identity metadata
+├── glaze-schema.json  # canonical Glaze API contract
+├── taskly-acceptance.rktd  # executable acceptance contract
 └── verify.rkt         # real-window smoke + §6 journey verdicts
 ```
 
@@ -143,7 +150,7 @@ taskly/
 
 The host rewrite does not define a new product format.
 
-- `PRAGMA user_version = 4`
+- `PRAGMA user_version = 5`
 - existing `.db` files open in-place
 - WAL remains enabled
 - default list remains `工作` / `📋` / signed ARGB `0xFF007AFF`
@@ -152,19 +159,16 @@ The host rewrite does not define a new product format.
 - visual behavior remains measured against `design/prototype/` (single web
   host; the old cross-host token parity gate retired with the native hosts)
 
-## Rivet / glaze dependency rule
+## Framework dependency rule
 
 Taskly is allowed to reveal missing framework capabilities. It is not
 allowed to work around reusable host/runtime problems inside Taskly.
 
-Capabilities Taskly has already driven upstream:
-
-1. named Record/DTO schema types layered compatibly on RVT1 (rivet)
-2. strict protocol-channel behavior (backend declarations may not pollute stdout)
-3. release machinery this product consumes directly: signed update
-   manifests (rivet format, `raco rivet sign-manifest`), platform packaging
-4. glaze typed-route schema baselines, event bus push, tray/hotkey/autostart
-   surfaces used by the thin host
+Glaze owns the typed API, native window lifecycle and desktop integration.
+Waybill is the intended shared artifact transfer and verification layer;
+Glaze owns the managed update lifecycle and platform installation policy.
+The deployed signed update feed remains compatible with the old client.
+The desktop line now uses the Glaze managed updater and schema-1 signing helpers; the upstream branch is pinned pending qualification. Rivet is permitted solely in the separate Apple native composition, not the desktop distribution dependency closure.
 
 Upstream gaps this rewrite drove, since closed: glaze#140 (Windows capture
 vertical flip), glaze#141 (tray on-event dead parameter / left click /
@@ -174,13 +178,9 @@ TaskbarCreated), and — found on the packaged Windows build — glaze#173 /
 framework/product gaps include richer typed remote errors/diagnostics and
 production crash/lifecycle instrumentation.
 
-RVT1 remains protocol version 1. Records are schema/codegen constructs
-encoded as field-ordered RVT1 lists, so typed DTO support did not require a
-transport version break. (An early .NET client path — C# codegen,
-`rivet_native.dll`, `raco rivet build-dotnet` — existed during the migration
-and was dropped when the Windows host settled on C++/WinRT; see the rivet
-PR #50/#51 discussion. The generated Swift/C++ clients retired with the
-native hosts; `packages/core/src/rpc.ts` is the single generated client.)
+The former transport and native clients are historical implementations, not
+supported product paths. `packages/core/src/rpc.ts` is generated from the
+Glaze schema baseline and is the single typed client.
 
 ## Migration safety
 
@@ -193,3 +193,10 @@ Missing rivet/glaze capabilities surface as upstream issues/PRs against
 `turlamai/rivet` / `turlamai/glaze` as product work hits them; the
 historical backlog of taskly-driven framework work (and its resolution
 record) is in git history and the upstream issue trackers.
+## Planning candidate RPC checkpoint (#169)
+
+Starting SHA f8b18dd830bb8f64b9e805d99bcc049f75aeb347; family policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. The candidate JSON handler covers the first vertical slice; the existing Glaze schema and generated clients are unchanged until the real host registration is implemented. No secondary transport is introduced. Prior CI: 9 successes, two macOS checks queued. V5 production remains active. Visual gate remains unverified.
+
+### Gated Glaze candidate integration
+
+Starting SHA 52b3fc92404f951dd83aa8520f8195c367575fae; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. The existing authenticated Glaze route `api/host/planning_candidate` delegates to the persistent business worker and a distinct V6 candidate session. It is disabled unless both TASKLY_E2E=1 and TASKLY_PLANNING_CANDIDATE (an explicitly prepared existing file) are configured by the process owner. No page-supplied paths, migration or restore. The TS candidate client uses the existing bridge; the production typed RPC surface is unchanged. The schema baseline was updated from the declared route without executing the generator in this connector session; CI must confirm the exact generated schema. Host adapter tests are added; native-window UI and actual carrier acceptance still pending. No production activation or visual gate closure.

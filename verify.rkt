@@ -13,6 +13,10 @@
          glaze/window
          glaze/tray/main
          json
+         db
+         (only-in "racket/taskly/db.rkt" create-taskly-db close-taskly-db)
+         "racket/taskly/planning-store.rkt"
+         "racket/taskly/planning-selection-file.rkt"
          net/url
          racket/file
          racket/port
@@ -30,11 +34,22 @@
 (current-taskly-home (make-temporary-file "taskly-verify-~a" 'directory))
 ;; The update feed is pinned to a closed port so journey j18 sees a real,
 ;; deterministic failed attempt instead of the live manifest (same seam as
-;; backend-wire-test.rkt).
+;; business-contract-test.rkt).
 (current-update-base-url "https://127.0.0.1:9/taskly")
 
 ;; Open the in-page journey harness gate for this verifier only.
 (putenv "TASKLY_E2E" "1")
+;; Separate fixture, never the active V5 journey database.
+(define candidate-path (build-path (current-taskly-home) "planning-candidate.sqlite"))
+(close-taskly-db (create-taskly-db candidate-path))
+(define candidate-conn (sqlite3-connect #:database candidate-path #:mode 'read/write))
+(dynamic-wind void (lambda () (migrate-planning-candidate! candidate-conn))
+              (lambda () (disconnect candidate-conn)))
+;; Exercise actual persisted-selection startup, not an explicit DB override.
+(define candidate-selection (build-path (current-taskly-home) "planning-selection.json"))
+(write-planning-selection! candidate-selection candidate-path)
+(putenv "TASKLY_PLANNING_SELECTION" (path->string candidate-selection))
+(putenv "TASKLY_PLANNING_CANDIDATE" "")
 
 (define verdicts '())
 
@@ -207,6 +222,35 @@
           (copy-file e2e-shot dest #:exists-ok? #t)
           dest]
          [else #f]))
+     ;; Run the candidate journey in the real embedded WebView, through
+     ;; the actual page handlers and Glaze HTTP carrier. Keep all existing
+     ;; production-window verdicts and evidence.
+     (webview-navigate wv (string-append url "?planning-e2e=1#planning"))
+     (define planning-deadline (+ (current-inexact-milliseconds) 120000))
+     (define planning-reports
+       (let loop ()
+         (define state (post-json url "api/host/e2e" (hasheq)))
+         (define reports (and (hash? state) (hash-ref state 'reports '())))
+         (cond
+           [(and (list? reports) (for/or ([r (in-list reports)])
+              (and (hash? r) (equal? (hash-ref r 'id "") "planning-done")))) reports]
+           [(>= (current-inexact-milliseconds) planning-deadline) reports]
+           [else (sleep 0.5) (loop)])))
+     (define (planning-ok? id)
+       (and (list? planning-reports)
+            (for/or ([r (in-list planning-reports)])
+              (and (hash? r) (equal? (hash-ref r 'id "") id)
+                   (eq? #t (hash-ref r 'ok #f))))))
+     (for ([r (in-list (if (list? planning-reports) planning-reports '()))]
+           #:when (and (hash? r) (string-prefix? (hash-ref r 'id "") "planning-")))
+       (printf "[verify:planning] ~a ok=~a ~a\n" (hash-ref r 'id) (hash-ref r 'ok #f) (hash-ref r 'detail "")))
+     (define planning-shot (webview-capture! wv))
+     (define saved-planning-shot
+       (and planning-shot (file-exists? planning-shot)
+            (let ([dest (build-path evidence-dir "taskly-planning.png")])
+              (make-directory* evidence-dir)
+              (copy-file planning-shot dest #:exists-ok? #t)
+              dest)))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -270,7 +314,17 @@
                                               (not (eq? open-refused-file #t))
                                               (not (eq? open-refused-other-repo #t))))
                  (cons 'e2e-done (e2e-ok? "done"))
-                 (cons 'e2e-shot (and saved-e2e-shot (> (file-size saved-e2e-shot) 0)))))
+                 (cons 'e2e-shot (and saved-e2e-shot (> (file-size saved-e2e-shot) 0)))
+                 (cons 'planning-capture (planning-ok? "planning-capture"))
+                 (cons 'planning-detail (planning-ok? "planning-detail"))
+                 (cons 'planning-focus (planning-ok? "planning-focus"))
+                 (cons 'planning-undo (planning-ok? "planning-undo"))
+                 (cons 'planning-repeat (planning-ok? "planning-repeat"))
+                 (cons 'planning-search (planning-ok? "planning-search"))
+                 (cons 'planning-order (planning-ok? "planning-order"))
+                 (cons 'planning-cancel (planning-ok? "planning-cancel"))
+                 (cons 'planning-done (planning-ok? "planning-done"))
+                 (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 
 (stop)

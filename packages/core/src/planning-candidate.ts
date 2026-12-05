@@ -1,0 +1,65 @@
+// Development-only planning client; the existing production RPC client is
+// generated from glaze-schema.json and remains unchanged.
+import { apiPost } from './bridge';
+
+export type Plan = {
+  schedule: 'inbox' | 'anytime' | 'someday' | 'dated';
+  start: string | null;
+  deadline: string | null;
+  recurrence: 'none' | 'daily' | 'weekly' | 'monthly';
+  anchor: number | null;
+};
+export type PlanningRow = {
+  id: number; project: number | null; title: string;
+  completed: boolean; plan: Plan; completedOn: string | null; priority: number; rank: number | null;
+};
+export type DetailDraft = {
+  title: string; project: number | null; plan: Plan;
+  notes: string | null; priority: number; tags: string[];
+  subtasks: { text: string; done: boolean }[];
+  url: string | null; dueTime: string | null;
+};
+export type PlanningDetail = Omit<PlanningRow, 'rank'> & DetailDraft & { createdAt: string };
+export type PlanningSnapshot = {
+  day: string; tasks: PlanningRow[];
+  projects: { id: number; name: string; icon: string | null; color: number | null; area: string | null }[];
+  focus: number[];
+  review: { completed: number[]; remaining: number[]; inbox: number[] };
+};
+export type PlanningView = 'all' | 'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'project';
+// Bound once at workspace startup. Never silently refresh the generation
+// on an error: an old draft or delayed operation belongs to the old session.
+let generation: number | undefined;
+type CandidateStatus = { enabled: false } | { enabled: true; generation: number };
+const status = async (): Promise<CandidateStatus> => {
+  const result = await apiPost<CandidateStatus>('api/host/planning_candidate', { method: 'status', args: {} });
+  generation = result.enabled ? result.generation : undefined;
+  return result;
+};
+const call = <T>(method: string, payload: object): Promise<T> => {
+  if (generation === undefined) return Promise.reject(new Error('Planning workspace is not bound.'));
+  return apiPost<T>('api/host/planning_candidate', { method, args: { generation, payload } });
+};
+export type PlanningReminder = { token: string; kind: 'summary' | 'task'; count: number; task: { id: number; title: string; deadline: string; dueTime: string | null } | null };
+export const planningCandidate = {
+  reminders: (startup: boolean) => call<PlanningReminder[]>('reminders', { startup }),
+  acknowledgeReminder: (token: string, phase: 'attempted' | 'delivered' | 'failed') => call<{ ok: boolean }>('reminder-ack', { token, phase }),
+  status,
+  snapshot: (day: string, view: PlanningView, project: number | null = null) =>
+    call<PlanningSnapshot>('snapshot', { day, view, project }),
+  search: (day: string, keyword: string) => call<PlanningSnapshot>('search', { day, keyword }),
+  detail: (id: number) => call<PlanningDetail>('detail', { id }),
+  create: (title: string, plan: Plan, project: number | null = null) =>
+    call<PlanningDetail>('create', { title, plan, project }),
+  save: (id: number, draft: DetailDraft) => call<PlanningDetail>('save', { id, draft }),
+  complete: (id: number, day: string) => call<{ successorId: number | null }>('complete', { id, day }),
+  reopen: (id: number) => call<{ status: string }>('reopen', { id }),
+  focus: (id: number, day: string) => call<{ status: string }>('focus', { id, day }),
+  createProject: (name: string, area: string | null) => call<{ id: number }>('create-project', { name, area }),
+  updateProject: (id: number, name: string, area: string | null) => call<{ ok: boolean }>('update-project', { id, name, area }),
+  deleteProject: (id: number) => call<{ ok: boolean }>('delete-project', { id }),
+  reorder: (id: number, neighbor: number) => call<{ ok: boolean }>('reorder', { id, neighbor }),
+  deleteWithUndo: (id: number) => call<{ token: number | null }>('delete-with-undo', { id }),
+  undoDelete: (token: number) => call<{ status: string }>('undo-delete', { token }),
+  delete: (id: number) => call<{ deleted: boolean }>('delete', { id }),
+};
