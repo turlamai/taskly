@@ -67,6 +67,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Planning prototype rules
         run: node --test design/prototype/planning-rules.test.cjs
+      - name: Planning workspace generation isolation
+        run: node --experimental-strip-types --test packages/core/tests/planning-generation.test.mjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend

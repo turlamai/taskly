@@ -1,6 +1,7 @@
 // Development-only planning client; the existing production RPC client is
 // generated from glaze-schema.json and remains unchanged.
 import { apiPost } from './bridge';
+import { bindPlanningGeneration } from './planning-generation';
 
 export type Plan = {
   schedule: 'inbox' | 'anytime' | 'someday' | 'dated';
@@ -27,19 +28,10 @@ export type PlanningSnapshot = {
   review: { completed: number[]; remaining: number[]; inbox: number[] };
 };
 export type PlanningView = 'all' | 'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'project';
-// Bound once at workspace startup. Never silently refresh the generation
-// on an error: an old draft or delayed operation belongs to the old session.
-let generation: number | undefined;
+// Reading startup state never mutates an existing client's generation.
 type CandidateStatus = { enabled: false } | { enabled: true; generation: number };
-const status = async (): Promise<CandidateStatus> => {
-  const result = await apiPost<CandidateStatus>('api/host/planning_candidate', { method: 'status', args: {} });
-  generation = result.enabled ? result.generation : undefined;
-  return result;
-};
-const call = <T>(method: string, payload: object): Promise<T> => {
-  if (generation === undefined) return Promise.reject(new Error('Planning workspace is not bound.'));
-  return apiPost<T>('api/host/planning_candidate', { method, args: { generation, payload } });
-};
+export const planningCandidateStatus = () =>
+  apiPost<CandidateStatus>('api/host/planning_candidate', { method: 'status', args: {} });
 export type PlanningReminder = { token: string; kind: 'summary' | 'task'; count: number; task: { id: number; title: string; deadline: string; dueTime: string | null } | null };
 // Management calls do not change the task client's bound generation.
 // After selecting, discard the old workspace and boot anew.
@@ -52,10 +44,11 @@ export const planningSelection = {
   recoverCopy: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('recover-copy', observed),
   upgradeCopy: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('upgrade-copy', observed),
 };
-export const planningCandidate = {
+export function createPlanningCandidate(generation: number) {
+  const call = bindPlanningGeneration(apiPost, generation);
+  return {
   reminders: (startup: boolean) => call<PlanningReminder[]>('reminders', { startup }),
   acknowledgeReminder: (token: string, phase: 'attempted' | 'delivered' | 'failed') => call<{ ok: boolean }>('reminder-ack', { token, phase }),
-  status,
   exportSnapshot: () => call<{ status: 'exported' | 'cancelled' }>('export-snapshot', {}),
   recoverCopy: () => call<{ status: 'prepared' | 'cancelled' }>('recover-copy', {}),
   upgradeCopy: () => call<{ status: 'prepared' | 'cancelled' }>('upgrade-copy', {}),
@@ -76,4 +69,6 @@ export const planningCandidate = {
   deleteWithUndo: (id: number) => call<{ token: number | null }>('delete-with-undo', { id }),
   undoDelete: (token: number) => call<{ status: string }>('undo-delete', { token }),
   delete: (id: number) => call<{ deleted: boolean }>('delete', { id }),
-};
+  };
+}
+export type PlanningCandidateClient = ReturnType<typeof createPlanningCandidate>;
