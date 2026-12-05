@@ -76,9 +76,9 @@
     <main>
         <section class="kit-hero" id="overview">
             <div class="kit-container">
-                <span class="kit-eyebrow" data-i18n="hero.eyebrow">开源 · 本地优先 · 每个桌面都原生</span>
-                <h1><span data-i18n="hero.h1a">规划你的生活，</span> <span class="kit-accent-word" data-i18n="hero.h1b">一次一件。</span></h1>
-                <p class="kit-lead" data-i18n="hero.lead">Taskly 是一款清爽、专注的任务管理器：支持便捷的排程速记、另提供可从源码运行的命令行工具用于自动化，并为每个桌面平台提供原生应用。数据始终归你所有。</p>
+                <span class="kit-eyebrow" data-i18n="hero.eyebrow">本地任务管理 · macOS / Windows / Linux</span>
+                <h1><span data-i18n="hero.h1a">把想做的事记下来，</span> <span class="kit-accent-word" data-i18n="hero.h1b">把今天安排清楚。</span></h1>
+                <p class="kit-lead" data-i18n="hero.lead">随手记下待办，安排日期，用清单和「今天」视图专注眼前的事。你的任务保存在自己选择的本地文件中。</p>
                 <div class="kit-btn-row">
                     <div class="kit-dl">
                         <a class="kit-btn kit-btn--primary" data-kit-dl-primary href="https://github.com/turlamai/taskly/releases/latest">
@@ -97,19 +97,20 @@
                     </div>
                     <a class="kit-btn kit-btn--secondary" href="https://github.com/turlamai/taskly" data-i18n="hero.github">在 GitHub 查看</a>
                 </div>
-                <p class="kit-hero-meta"><span class="kit-badge" data-i18n="hero.availability">开发预览。当前优先完成交互、数据恢复与可靠更新，不提供购买、试用截止或付费功能。</span></p>
+                <p class="kit-hero-meta"><span class="kit-badge" data-i18n="hero.availability">桌面开发预览 · 暂无系统通知投递 · 无付费门禁</span></p>
             </div>
         </section>
 
         <!-- Workflow illustration -->
         <section class="kit-section kit-section--alt" id="visual-showcase" aria-label="Product workflow illustration">
-            <div class="vs-wrap">
+            <div class="kit-container kit-story">
                 <div class="vs-intro">
-                    <span class="vs-label">PRODUCT IN CONTEXT · 产品如何工作</span>
-                    <h2 data-i18n="wf.title">在收集与完成之间，保持清楚。</h2>
-                    <p class="vs-lead" data-i18n="wf.lead">一个简短的日常任务流：记录、安排、复查。这里展示工作方式，而不是提前冻结仍在打磨的桌面界面。</p>
+                    <span class="kit-kicker" data-i18n="wf.kicker">产品如何工作</span>
+                    <h2 class="kit-h2" data-i18n="wf.title">从一个念头，到一件做完的事。</h2>
+                    <p class="kit-lead" data-i18n="wf.lead">记录、安排、完成：用一个清晰的工作流管理每一天。</p>
                 </div>
-                <div class="vs-frame">
+                <figure class="kit-showcase">
+                    <div class="kit-showcase-media">
                     <div class="vs-boards" aria-hidden="true">
                         <div class="vs-board">
                             <div class="vs-board-title" data-i18n="wf.inbox">收件箱</div>
@@ -123,21 +124,22 @@
                         </div>
                     </div>
                     <div class="vs-stage">
-                        <div class="vs-step"><span class="vs-glyph" aria-hidden="true">＋</span><b data-i18n="wf.s1t">随手记录</b><small data-i18n="wf.s1b">快速记下需要完成的事。</small></div>
-                        <div class="vs-step"><span class="vs-glyph" aria-hidden="true">▦</span><b data-i18n="wf.s2t">安排日期</b><small data-i18n="wf.s2b">把任务放到合适的时间。</small></div>
-                        <div class="vs-step"><span class="vs-glyph" aria-hidden="true">✓</span><b data-i18n="wf.s3t">完成与复查</b><small data-i18n="wf.s3b">完成任务，重新打开确认保存。</small></div>
+                        <div class="vs-step"><strong data-i18n="wf.s1t">随手记录</strong><p data-i18n="wf.s1b">快速记下需要完成的事。</p></div>
+                        <div class="vs-step"><strong data-i18n="wf.s2t">安排日期</strong><p data-i18n="wf.s2b">把任务放到合适的时间。</p></div>
+                        <div class="vs-step"><strong data-i18n="wf.s3t">完成与复查</strong><p data-i18n="wf.s3b">完成任务，重新打开确认保存。</p></div>
                     </div>
-                    <p class="vs-caption" data-i18n="wf.caption">功能流程示意，非软件界面截图。实际界面、可用性与交互以当前安装版本和用户手册为准。</p>
-                </div>
+                    </div>
+                    <figcaption data-i18n="wf.caption">功能流程示意，非软件界面截图。实际界面、可用性与交互以当前安装版本和用户手册为准。</figcaption>
+                </figure>
             </div>
         </section>
 
         <!-- Features -->
         <section class="kit-section" id="features">
             <div class="kit-container">
-                <span class="kit-kicker" style="text-align:center; display:block;" data-i18n="features.kicker">设计原则</span>
-                <h2 class="kit-h2" style="text-align:center; margin-inline:auto;" data-i18n="features.title">设计，是为了退到幕后。</h2>
-                <p class="kit-lead" style="text-align:center; margin-inline:auto;" data-i18n="features.subtitle">宁静的色彩、考究的排版，没有多余的东西。让你专注于执行，而非管理。</p>
+                <span class="kit-kicker" style="text-align:center; display:block;" data-i18n="features.kicker">为什么选择 Taskly</span>
+                <h2 class="kit-h2" style="text-align:center; margin-inline:auto;" data-i18n="features.title">少花时间管理任务，多花时间完成任务。</h2>
+                <p class="kit-lead" style="text-align:center; margin-inline:auto;" data-i18n="features.subtitle">快速记录、清楚安排，并把自己的任务数据留在手里。</p>
                 <div class="kit-grid kit-grid--3" style="margin-top: 44px;">
                     <div class="kit-card" style="grid-column: span 2;">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
@@ -148,12 +150,12 @@
                     <div class="kit-card">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
                         <h3 data-i18n="f2.title">隐私优先</h3>
-                        <p data-i18n="f2.body">任务存储在本地 SQLite 数据库。无需账号，无云端，数据不出设备。</p>
+                        <p data-i18n="f2.body">任务保存在本地 SQLite 文件中，数据文件的位置由你选择，无需注册账号。</p>
                     </div>
                     <div class="kit-card">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
                         <h3 data-i18n="f3.title">真正的跨平台</h3>
-                        <p data-i18n="f3.body">macOS、Windows、Linux 原生应用，到处都是同样清爽的界面。</p>
+                        <p data-i18n="f3.body">在 macOS、Windows 和 Linux 上使用同一套界面与交互。</p>
                     </div>
                     <div class="kit-card" style="grid-column: span 2;">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><path d="M12 15V3"/></svg></span>
@@ -166,46 +168,28 @@
         </section>
 
         <!-- CLI -->
-        <section class="kit-section kit-section--alt" id="cli">
-            <div class="kit-container">
-                <span class="kit-kicker" data-i18n="cli.kicker">自动化</span>
-                <h2 class="kit-h2" data-i18n="cli.title">会输出 JSON 的命令行</h2>
-                <p class="kit-lead" data-i18n="cli.body">Taskly 的每一项操作都有稳定的 JSON 命令行——脚本化、管道传递、交给 AI 代理。稳定的退出码、结构化输出，毫无意外。</p>
-                <pre style="margin-top: 30px;"><span class="kit-text-3"># add a task, get JSON back
-</span><span class="kit-accent-word">$</span> taskly add <span style="color: var(--kit-accent-strong);">"Ship landing-page @friday 5pm"</span> <span class="kit-text-2">--list</span> "Work" <span class="kit-text-2">--json</span>
-<span class="kit-accent-word">$</span> taskly list <span class="kit-text-2">--status</span> incomplete <span class="kit-text-2">--json</span> <span class="kit-text-2">|</span> jq '.[] | .text'</pre>
-                <p class="kit-text-2" style="margin-top: 18px; max-width: 62ch;"><span data-i18n="cli.avail-a">桌面安装包目前不包含独立的</span> <code>taskly</code> <span data-i18n="cli.avail-b">CLI。以上示例需要</span><a href="https://github.com/turlamai/taskly/blob/main/README.zh-CN.md" data-i18n="cli.avail-link">从源码运行 CLI</a><span data-i18n="cli.avail-c">。</span></p>
-                <div class="kit-grid kit-grid--3" style="margin-top: 34px;">
-                    <div class="kit-card">
-                        <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
-                        <h3 data-i18n="lists.title">井井有条的列表</h3>
-                        <p data-i18n="lists.body">将工作、生活与创意分入各自着色的列表，互不干扰。</p>
-                    </div>
-                </div>
-            </div>
-        </section>
 
         <!-- Release -->
         <section class="kit-section" id="release">
             <div class="kit-container">
                 <span class="kit-kicker" data-i18n="release.eyebrow">发布</span>
-                <h2 class="kit-h2" data-i18n="release.title">三大桌面，一个核心。</h2>
-                <p class="kit-lead" data-i18n="release.subtitle">Taskly 覆盖 macOS、Windows 与 Linux——共享 Racket 核心驱动单一第一方 glaze 宿主（web UI），JSON CLI 由 63 例 golden 套件钉死，数据就是单个本地 SQLite 文件。桌面 GUI 可下载安装；CLI 目前需从源码运行。</p>
+                <h2 class="kit-h2" data-i18n="release.title">在你的电脑上开始。</h2>
+                <p class="kit-lead" data-i18n="release.subtitle">macOS、Windows 和 Linux 桌面预览版均提供安装包。选择与你的系统和处理器对应的版本；移动端尚未交付。</p>
                 <div class="kit-grid kit-grid--2" style="margin-top: 44px;">
                     <div class="kit-card">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
-                        <h3 data-i18n="r1.title">单一宿主 · 一个核心</h3>
-                        <p data-i18n="r1.body">macOS、Windows、Linux 共用同一个 glaze web 宿主——同一套界面与交互，全部逻辑在一个 Racket CS 核心里经类型化 RPC 驱动。</p>
+                        <h3 data-i18n="r1.title">同样的任务体验</h3>
+                        <p data-i18n="r1.body">三个桌面平台共享同一套界面。数据保存在你选择的本地 SQLite 文件。</p>
                     </div>
                     <div class="kit-card">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><path d="M12 15V3"/></svg></span>
-                        <h3 data-i18n="r2.title">应用内更新 · 三平台</h3>
-                        <p data-i18n="r2.body">启动时静默检查 + 设置里手动检查。后端验证 Ed25519 签名的更新清单并下载产物，宿主负责安装——绝不碰你的数据。</p>
+                        <h3 data-i18n="r2.title">检查更新</h3>
+                        <p data-i18n="r2.body">启动时或在设置中检查更新。应用验证签名清单，并打开发布页面；当前需要手动下载安装。</p>
                     </div>
                     <div class="kit-card">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
-                        <h3 data-i18n="r3.title">Agent CLI · Golden 钉死</h3>
-                        <p data-i18n="r3.body">无头 CLI，稳定的 JSON 输出与退出码：`taskly add "买牛奶" --due tomorrow --json`。跨平台字节级一致由 CI 中的 63 例 golden 套件钉死。</p>
+                        <h3 data-i18n="r3.title">可选命令行工具</h3>
+                        <p data-i18n="r3.body">需要自动化时，可从源码运行支持 JSON 输出的 CLI。桌面安装包尚未附带独立 CLI。</p>
                     </div>
                     <div class="kit-card">
                         <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
@@ -226,7 +210,7 @@
                     <a class="kit-btn kit-btn--secondary" href="manual.html" data-i18n="cta.manual">阅读手册</a>
                     <a class="kit-btn kit-btn--ghost" href="https://github.com/turlamai/taskly/releases"><span data-i18n="cta.all-releases">全部版本</span><span class="kit-btn-arrow">›</span></a>
                 </div>
-                <p class="kit-text-2" style="margin-top: 22px; max-width: 68ch; font-size: 14px;" data-i18n="release.note">每个版本都带 SHA256SUMS 与签名更新清单；macOS 包为 ad-hoc 签名，预览版被 Gatekeeper 拦截属预期——不要关闭系统防护，请核对校验和并使用可信构建（`/Applications/Taskly.app`）。</p>
+                <p class="kit-text-2" style="margin-top: 22px; max-width: 68ch; font-size: 14px;" data-i18n="release.note">每个版本提供 SHA256SUMS 与签名更新清单。macOS 安装前请核对该发布的签名和公证状态；不要关闭系统防护。</p>
             </div>
         </section>
 
@@ -254,6 +238,24 @@
                 <div class="start-links">
                     <a href="https://github.com/turlamai/taskly/blob/main/docs/USER-GUIDE.zh-CN.md" data-i18n="start.guide">安装、隐私与恢复</a>
                     <a href="https://github.com/turlamai/taskly/issues" data-i18n="start.help">反馈与帮助</a>
+                </div>
+            </div>
+        </section>
+            <section class="kit-section kit-section--alt" id="cli">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="cli.kicker">自动化</span>
+                <h2 class="kit-h2" data-i18n="cli.title">会输出 JSON 的命令行</h2>
+                <p class="kit-lead" data-i18n="cli.body">Taskly 的每一项操作都有稳定的 JSON 命令行——脚本化、管道传递、交给 AI 代理。稳定的退出码、结构化输出，毫无意外。</p>
+                <pre style="margin-top: 30px;"><span class="kit-text-3"># add a task, get JSON back
+</span><span class="kit-accent-word">$</span> taskly add <span style="color: var(--kit-accent-strong);">"Ship landing-page @friday 5pm"</span> <span class="kit-text-2">--list</span> "Work" <span class="kit-text-2">--json</span>
+<span class="kit-accent-word">$</span> taskly list <span class="kit-text-2">--status</span> incomplete <span class="kit-text-2">--json</span> <span class="kit-text-2">|</span> jq '.[] | .text'</pre>
+                <p class="kit-text-2" style="margin-top: 18px; max-width: 62ch;"><span data-i18n="cli.avail-a">桌面安装包目前不包含独立的</span> <code>taskly</code> <span data-i18n="cli.avail-b">CLI。以上示例需要</span><a href="https://github.com/turlamai/taskly/blob/main/README.zh-CN.md" data-i18n="cli.avail-link">从源码运行 CLI</a><span data-i18n="cli.avail-c">。</span></p>
+                <div class="kit-grid kit-grid--3" style="margin-top: 34px;">
+                    <div class="kit-card">
+                        <span class="kit-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+                        <h3 data-i18n="lists.title">井井有条的列表</h3>
+                        <p data-i18n="lists.body">将工作、生活与创意分入各自着色的列表，互不干扰。</p>
+                    </div>
                 </div>
             </div>
         </section>
@@ -298,7 +300,7 @@
             </div>
             <div class="kit-footer-bottom">
                 <span>© 2026 Taskly · <span data-i18n="footer.license">BUSL-1.1（变更日转 MIT）。</span></span>
-                <span class="kit-mono">site-kit v1.0.1</span>
+                <span class="kit-mono">site-kit v1.1.0</span>
             </div>
         </div>
     </footer>
@@ -310,12 +312,12 @@
     "nav.github": "GitHub",
     "nav.manual": "手册",
     "nav.release": "发布",
-    "hero.availability": "开发预览。当前优先完成交互、数据恢复与可靠更新，不提供购买、试用截止或付费功能。",
-    "hero.eyebrow": "开源 · 本地优先 · 每个桌面都原生",
+    "hero.availability": "桌面开发预览 · 暂无系统通知投递 · 无付费门禁",
+    "hero.eyebrow": "本地任务管理 · macOS / Windows / Linux",
     "hero.github": "在 GitHub 查看",
-    "hero.h1a": "规划你的生活，",
-    "hero.h1b": "一次一件。",
-    "hero.lead": "Taskly 是一款清爽、专注的任务管理器：支持便捷的排程速记、可从源码运行的命令行工具用于自动化，并为每个桌面平台提供原生应用。数据始终归你所有。",
+    "hero.h1a": "把想做的事记下来，",
+    "hero.h1b": "把今天安排清楚。",
+    "hero.lead": "随手记下待办，安排日期，用清单和「今天」视图专注眼前的事。你的任务保存在自己选择的本地文件中。",
     "dl.generic": "获取 Taskly",
     "dl.linux": "Linux 版",
     "dl.mac": "macOS 版",
@@ -323,7 +325,7 @@
     "dl.win": "Windows 版",
     "wf.caption": "功能流程示意，非软件界面截图。实际界面、可用性与交互以当前安装版本和用户手册为准。",
     "wf.inbox": "收件箱",
-    "wf.lead": "一个简短的日常任务流：记录、安排、复查。这里展示工作方式，而不是提前冻结仍在打磨的桌面界面。",
+    "wf.lead": "记录、安排、完成：用一个清晰的工作流管理每一天。",
     "wf.s1b": "快速记下需要完成的事。",
     "wf.s1t": "随手记录",
     "wf.s2b": "把任务放到合适的时间。",
@@ -332,17 +334,17 @@
     "wf.s3t": "完成与复查",
     "wf.task1": "整理项目笔记",
     "wf.task2": "发送周报",
-    "wf.title": "在收集与完成之间，保持清楚。",
+    "wf.title": "从一个念头，到一件做完的事。",
     "wf.today": "今天",
-    "features.kicker": "设计原则",
-    "features.subtitle": "宁静的色彩、考究的排版，没有多余的东西。让你专注于执行，而非管理。",
-    "features.title": "设计，是为了退到幕后。",
+    "features.kicker": "为什么选择 Taskly",
+    "features.subtitle": "快速记录、清楚安排，并把自己的任务数据留在手里。",
+    "features.title": "少花时间管理任务，多花时间完成任务。",
     "f1.body": "给任务加个修饰符：「Standup @9am」「买牛奶 +1d」「发布 @5pm fri」。Taskly 提取时间，剩下就是任务。无需拨盘，无需翻日历。",
     "f1.tag": "查看完整语法 →",
     "f1.title": "排程速记",
-    "f2.body": "任务存储在本地 SQLite 数据库。无需账号，无云端，数据不出设备。",
+    "f2.body": "任务保存在本地 SQLite 文件中，数据文件的位置由你选择，无需注册账号。",
     "f2.title": "隐私优先",
-    "f3.body": "macOS、Windows、Linux 原生应用，到处都是同样清爽的界面。",
+    "f3.body": "在 macOS、Windows 和 Linux 上使用同一套界面与交互。",
     "f3.title": "真正的跨平台",
     "f4.body": "退出所有 Taskly 进程后备份整个数据目录。不要让多台设备同时编辑云端副本中的 SQLite 文件；WAL 不提供跨设备文件同步。",
     "f4.tag": "保留你的副本。",
@@ -357,15 +359,15 @@
     "lists.body": "将工作、生活与创意分入各自着色的列表，互不干扰。",
     "lists.title": "井井有条的列表",
     "release.eyebrow": "发布",
-    "release.note": "每个版本都带 SHA256SUMS 与签名更新清单；macOS 包为 ad-hoc 签名，预览版被 Gatekeeper 拦截属预期——不要关闭系统防护，请核对校验和并使用可信构建（`/Applications/Taskly.app`）。",
-    "release.subtitle": "Taskly 覆盖 macOS、Windows 与 Linux——共享 Racket 核心驱动单一第一方 glaze 宿主（web UI），JSON CLI 由 63 例 golden 套件钉死，数据就是单个本地 SQLite 文件。桌面 GUI 可下载安装；CLI 目前需从源码运行。",
-    "release.title": "三大桌面，一个核心。",
-    "r1.body": "macOS、Windows、Linux 共用同一个 glaze web 宿主——同一套界面与交互，全部逻辑在一个 Racket CS 核心里经类型化 RPC 驱动。",
-    "r1.title": "单一宿主 · 一个核心",
-    "r2.body": "启动时静默检查 + 设置里手动检查。后端验证 Ed25519 签名的更新清单并下载产物，宿主负责安装——绝不碰你的数据。",
-    "r2.title": "应用内更新 · 三平台",
-    "r3.body": "无头 CLI，稳定的 JSON 输出与退出码：`taskly add \"买牛奶\" --due tomorrow --json`。跨平台字节级一致由 CI 中的 63 例 golden 套件钉死。",
-    "r3.title": "Agent CLI · Golden 钉死",
+    "release.note": "每个版本提供 SHA256SUMS 与签名更新清单。macOS 安装前请核对该发布的签名和公证状态；不要关闭系统防护。",
+    "release.subtitle": "macOS、Windows 和 Linux 桌面预览版均提供安装包。选择与你的系统和处理器对应的版本；移动端尚未交付。",
+    "release.title": "在你的电脑上开始。",
+    "r1.body": "三个桌面平台共享同一套界面。数据保存在你选择的本地 SQLite 文件。",
+    "r1.title": "同样的任务体验",
+    "r2.body": "启动时或在设置中检查更新。应用验证签名清单，并打开发布页面；当前需要手动下载安装。",
+    "r2.title": "检查更新",
+    "r3.body": "需要自动化时，可从源码运行支持 JSON 输出的 CLI。桌面安装包尚未附带独立 CLI。",
+    "r3.title": "可选命令行工具",
     "r4.body": "桌面核心源码可得——自由检视、分叉与研究；每个版本四年或 2030-09-28 转为 MIT。数据格式与 CLI 都是成文的契约，而非偶然。",
     "r4.title": "源码可得 · BUSL-1.1",
     "cta.all-releases": "全部版本",
@@ -387,7 +389,8 @@
     "footer.license": "BUSL-1.1（变更日转 MIT）。",
     "footer.portal": "全部产品",
     "footer.product": "产品",
-    "footer.tagline": "规划你的生活，一次一件。"
+    "footer.tagline": "规划你的生活，一次一件。",
+    "wf.kicker": "产品如何工作"
   },
   "en": {
     "nav.cli": "CLI",
@@ -395,12 +398,12 @@
     "nav.github": "GitHub",
     "nav.manual": "Manual",
     "nav.release": "Release",
-    "hero.availability": "Development preview. Focused on interaction, data recovery and reliable updates; no checkout, trial expiry or paid feature restrictions.",
-    "hero.eyebrow": "Open source · Local-first · One host on every desktop",
+    "hero.availability": "Desktop development preview · OS notifications not delivered yet · No paid feature gates",
+    "hero.eyebrow": "Local task management · macOS / Windows / Linux",
     "hero.github": "View on GitHub",
-    "hero.h1a": "Organize your life,",
-    "hero.h1b": "one task at a time.",
-    "hero.lead": "Taskly is a clean, focused task manager with keyboard-friendly scheduling shortcuts, a CLI runnable from source for automation, and one first-party app on every desktop. Your data stays yours.",
+    "hero.h1a": "Get tasks out of your head.",
+    "hero.h1b": "Make today clear.",
+    "hero.lead": "Capture tasks, set due dates, and focus on what matters with lists and the Today view. Your tasks live in a local file you choose.",
     "dl.generic": "Get Taskly",
     "dl.linux": "For Linux",
     "dl.mac": "For macOS",
@@ -408,7 +411,7 @@
     "dl.win": "For Windows",
     "wf.caption": "Conceptual workflow, not an app screenshot. Refer to the installed version and user guide for actual UI and availability.",
     "wf.inbox": "Inbox",
-    "wf.lead": "A simple daily flow: capture, schedule, review. The illustration explains the experience without freezing an evolving desktop UI.",
+    "wf.lead": "Capture, schedule, complete: one clear workflow for your day.",
     "wf.s1b": "Record a task without breaking focus.",
     "wf.s1t": "Capture",
     "wf.s2b": "Give the task a useful due date.",
@@ -417,17 +420,17 @@
     "wf.s3t": "Review",
     "wf.task1": "Organize project notes",
     "wf.task2": "Send the weekly report",
-    "wf.title": "From capture to completion, clearly.",
+    "wf.title": "From a thought to a completed task.",
     "wf.today": "Today",
-    "features.kicker": "Design principles",
-    "features.subtitle": "Calm colors, thoughtful typography, and nothing you don’t need. So you can focus on doing, not managing.",
-    "features.title": "Designed to fade into the background.",
+    "features.kicker": "Why Taskly",
+    "features.subtitle": "Capture quickly, plan clearly, and keep control of your task data.",
+    "features.title": "Spend less time managing tasks, more time doing them.",
     "f1.body": "Add a modifier to any task: “Standup @9am”, “Buy milk +1d”, “Ship @5pm fri”. Taskly extracts the time and leaves the rest as the task. No dials, no calendars.",
     "f1.tag": "See the syntax →",
     "f1.title": "Scheduling shortcuts",
-    "f2.body": "Your tasks live in a local SQLite database. No account, no cloud, your data never leaves your device.",
+    "f2.body": "Tasks live in a local SQLite file whose location you choose, without an account.",
     "f2.title": "Private by design",
-    "f3.body": "One first-party glaze host (web UI) on macOS, Windows, and Linux — same clean interface everywhere.",
+    "f3.body": "Use the same interface and interactions on macOS, Windows and Linux.",
     "f3.title": "Truly cross-platform",
     "f4.body": "Quit all Taskly processes, then back up the whole data directory. Do not concurrently edit a cloud-synced SQLite file across devices; WAL is not cross-device synchronization.",
     "f4.tag": "Keep your own copy.",
@@ -442,15 +445,15 @@
     "lists.body": "Separate Work, Life, and Ideas into color-coded lists that stay out of each other’s way.",
     "lists.title": "Organized lists",
     "release.eyebrow": "Release",
-    "release.note": "Every release carries SHA256SUMS plus a signed update manifest; macOS builds are ad-hoc signed. A Gatekeeper rejection is expected for these previews — do not disable system-wide protections; verify the checksum and use a trusted build (`/Applications/Taskly.app`).",
-    "release.subtitle": "Taskly ships on macOS, Windows, and Linux — one shared Racket core behind a single first-party glaze host (web UI), a JSON CLI pinned by a 63-case golden suite, and a single local SQLite file. Download and install the desktop GUI; the CLI currently runs from source.",
-    "release.title": "Three desktops. One core.",
-    "r1.body": "One glaze web host on macOS, Windows, and Linux — the same interface and interactions everywhere, with all logic in one Racket CS core driving it over typed RPC.",
-    "r1.title": "One host · One core",
-    "r2.body": "Silent checks at launch plus a manual check in Settings. The backend verifies an Ed25519-signed update manifest and downloads the artifact; the host installs it — your data is never touched.",
-    "r2.title": "In-app updates · all platforms",
-    "r3.body": "A headless CLI with stable JSON output and exit codes: `taskly add \"Buy milk\" --due tomorrow --json`. Byte-level cross-platform parity is pinned by a 63-case golden suite in CI.",
-    "r3.title": "Agent CLI · Golden-pinned",
+    "release.note": "Each release provides SHA256SUMS and a signed update manifest. Before installing on macOS, check the release's signing and notarization status; do not disable system protections.",
+    "release.subtitle": "Desktop preview packages are available for macOS, Windows and Linux. Choose your OS and processor; mobile apps are not delivered yet.",
+    "release.title": "Get started on your computer.",
+    "r1.body": "The three desktop platforms share one interface. Data stays in the local SQLite file you choose.",
+    "r1.title": "The same task experience",
+    "r2.body": "Check for updates at launch or in Settings. The app verifies the signed manifest and opens the release page; installation is currently manual.",
+    "r2.title": "Check for updates",
+    "r3.body": "For automation, run the JSON-capable CLI from source. Desktop packages do not yet include a standalone CLI.",
+    "r3.title": "Optional command-line tools",
     "r4.body": "The desktop core is source-available — inspect, fork, and study; each version converts to MIT after four years or by 2030-09-28. The data format and CLI are documented contracts, not accidents.",
     "r4.title": "Source-available · BUSL-1.1",
     "cta.all-releases": "All releases",
@@ -472,7 +475,8 @@
     "footer.license": "BUSL-1.1 (MIT change date).",
     "footer.portal": "All products",
     "footer.product": "Product",
-    "footer.tagline": "Organize your life, one task at a time."
+    "footer.tagline": "Organize your life, one task at a time.",
+    "wf.kicker": "How it works"
   }
 }</script>
 
