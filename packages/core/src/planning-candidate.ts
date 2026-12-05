@@ -41,6 +41,17 @@ const call = <T>(method: string, payload: object): Promise<T> => {
   return apiPost<T>('api/host/planning_candidate', { method, args: { generation, payload } });
 };
 export type PlanningReminder = { token: string; kind: 'summary' | 'task'; count: number; task: { id: number; title: string; deadline: string; dueTime: string | null } | null };
+// Management calls do not change the task client's bound generation.
+// After selecting, discard the old workspace and boot anew.
+type SelectionStatus = { available: false } | { available: true; selected: boolean; generation: number };
+const managementCall = <T>(method: string, observed: number): Promise<T> =>
+  apiPost<T>('api/host/planning_candidate', { method, args: { generation: observed, payload: {} } });
+export const planningSelection = {
+  status: () => apiPost<SelectionStatus>('api/host/planning_candidate', { method: 'selection-status', args: {} }),
+  select: (observed: number) => managementCall<{ status: 'cancelled' } | { status: 'selected'; generation: number }>('select-database', observed),
+  recoverCopy: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('recover-copy', observed),
+  upgradeCopy: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('upgrade-copy', observed),
+};
 export const planningCandidate = {
   reminders: (startup: boolean) => call<PlanningReminder[]>('reminders', { startup }),
   acknowledgeReminder: (token: string, phase: 'attempted' | 'delivered' | 'failed') => call<{ ok: boolean }>('reminder-ack', { token, phase }),

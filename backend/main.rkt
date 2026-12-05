@@ -325,6 +325,7 @@
      [(equal? method "export-snapshot") (host-planning-export! args)]
      [(equal? method "recover-copy") (host-planning-copy! 'recover args)]
      [(equal? method "upgrade-copy") (host-planning-copy! 'upgrade args)]
+     [(equal? method "select-database") (host-planning-select! args)]
      [else (planning-candidate/json method args)])]
 
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
@@ -564,7 +565,7 @@
 ;; from activation. The user keeps both original and current database.
 (define (host-planning-copy! kind args)
   (define generation (planning-file-generation args))
-  (planning-candidate-export! generation)
+  (planning-candidate-copy-check! generation)
   (define zh? (equal? (config-language (read-config)) "zh"))
   (define upgrade? (eq? kind 'upgrade))
   (define source
@@ -589,6 +590,19 @@
        [else
         (planning-candidate-prepare-copy! generation kind source target)
         (hasheq 'status "prepared")])]))
+
+(define (host-planning-select! args)
+  (define generation (planning-file-generation args))
+  (planning-candidate-select! generation)
+  (define target
+    (host-pick-file
+     (if (equal? (config-language (read-config)) "zh")
+         "打开 V6 数据库" "Open V6 database")
+     '()))
+  (if (path-string? target)
+      (let ([state (planning-candidate-select! generation target)])
+        (hasheq 'status "selected" 'generation (hash-ref state 'generation)))
+      (hasheq 'status "cancelled")))
 
 (define (require-e2e!)
   (unless e2e-enabled? (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))
