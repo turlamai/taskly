@@ -2,8 +2,8 @@
 ;; Trusted local snapshot boundary. Neither paths nor SQL are accepted
 ;; from the planning wire dispatcher.
 (require db racket/file racket/path
-         "planning-backup.rkt" "errors.rkt")
-(provide candidate-write-snapshot! recover-planning-snapshot!)
+         "planning-backup.rkt" "planning-store.rkt" "errors.rkt")
+(provide candidate-write-snapshot! recover-planning-snapshot! prepare-v6-copy!)
 
 (define (fail message) (raise-taskly 'database 4 message))
 (define (occupied? path)
@@ -17,18 +17,19 @@
 (define (with-readonly path proc)
   (define conn (sqlite3-connect #:database path #:mode 'read-only))
   (dynamic-wind void (lambda () (proc conn)) (lambda () (disconnect conn))))
-(define (verify! conn)
-  (unless (= 6 (query-value conn "PRAGMA user_version"))
-    (fail "Snapshot requires a prepared V6 database."))
+(define (verify-physical! conn)
   (unless (equal? (query-list conn "PRAGMA integrity_check") '("ok"))
     (fail "SQLite snapshot integrity check failed."))
   (unless (null? (query-rows conn "PRAGMA foreign_key_check"))
-    (fail "SQLite snapshot foreign key check failed."))
-  (candidate-validate-live! conn))
-
-(define (candidate-write-snapshot! conn target)
+    (fail "SQLite snapshot foreign key check failed.")))
+(define (verify! conn)
   (unless (= 6 (query-value conn "PRAGMA user_version"))
     (fail "Snapshot requires a prepared V6 database."))
+  (verify-physical! conn)
+  (candidate-validate-live! conn))
+
+;; The builder may only write within its owned staging directory.
+(define (publish-staged! target build!)
   (define dest (path->complete-path target))
   (check-target! dest)
   (define parent (path-only dest))
@@ -41,7 +42,7 @@
   (dynamic-wind
    void
    (lambda ()
-     (query-exec conn "VACUUM INTO ?" (path->string staged))
+     (build! staged)
      (with-readonly staged verify!)
      (when (sidecars? staged)
        (fail "Snapshot is not a standalone database."))
@@ -50,6 +51,13 @@
      (rename-file-or-directory staged dest #f)
      dest)
    (lambda () (delete-directory/files stage))))
+
+(define (candidate-write-snapshot! conn target)
+  (unless (= 6 (query-value conn "PRAGMA user_version"))
+    (fail "Snapshot requires a prepared V6 database."))
+  (publish-staged! target
+    (lambda (staged)
+      (query-exec conn "VACUUM INTO ?" (path->string staged)))))
 
 (define (recover-planning-snapshot! source target)
   (define original (path->complete-path source))
@@ -61,3 +69,40 @@
     (lambda (conn)
       (verify! conn)
       (candidate-write-snapshot! conn target))))
+
+;; Migration is deliberately offline and non-destructive. Hosts must
+;; close the old writer and obtain user confirmation before selecting a
+;; new path. Do not switch configuration or expose this through wire RPC.
+(define (legacy-state conn)
+  (list (query-rows conn "SELECT * FROM lists ORDER BY id")
+        (query-rows conn "SELECT * FROM tasks ORDER BY id")
+        (query-rows conn "SELECT name,seq FROM sqlite_sequence WHERE name IN ('lists','tasks') ORDER BY name")))
+
+(define (prepare-v6-copy! source target)
+  (define original (path->complete-path source))
+  (unless (and (file-exists? original) (not (sidecars? original)))
+    (fail "Close the V5 database and resolve its journals before upgrading."))
+  (check-target! (path->complete-path target))
+  (with-readonly original
+    (lambda (conn)
+      (unless (= 5 (query-value conn "PRAGMA user_version"))
+        (fail "Copy upgrade requires a V5 database."))
+      (verify-physical! conn)
+      (publish-staged! target
+        (lambda (staged)
+          (query-exec conn "VACUUM INTO ?" (path->string staged))
+          (define copy (sqlite3-connect #:database staged #:mode 'read/write))
+          (dynamic-wind
+           void
+           (lambda ()
+             (unless (= 5 (query-value copy "PRAGMA user_version"))
+               (fail "Staged database is not V5."))
+             (query-exec copy "PRAGMA foreign_keys=ON")
+             (verify-physical! copy)
+             (define before (legacy-state copy))
+             (migrate-planning-candidate! copy)
+             (unless (equal? before (legacy-state copy))
+               (fail "Migration changed legacy data or identity sequence."))
+             ;; Verify while still private; publication rechecks after close.
+             (verify! copy))
+           (lambda () (disconnect copy))))))))
