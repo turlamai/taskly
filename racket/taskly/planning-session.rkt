@@ -3,8 +3,10 @@
 ;; The session owns the connection and serializes every request.
 (require db json racket/file racket/path racket/list racket/vector
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
+         "planning-snapshot-file.rkt"
          "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string)
 (provide open-planning-session close-planning-session!
+         planning-export-snapshot!
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
          (struct-out planning-detail) planning-task-detail planning-search planning-reminders! planning-reminder-ack!)
@@ -29,14 +31,18 @@
       (fail "Foreign keys could not be enabled."))
     ;; Additive, unreleased v6 checkpoint upgrade; never alters v5.
     (migrate-planning-candidate! conn)
-    ;; Validate logical consistency before accepting mutations.
-    (candidate-export-v2 conn)
+    ;; Validate live consistency, not the size limits of backup exchange.
+    (candidate-validate-live! conn)
     (session conn (make-semaphore 1) #f #f 0 (make-reminder-session))))
 (define (with-session s proc)
   (call-with-semaphore (session-lock s)
     (lambda ()
       (when (session-closed? s) (fail "Planning session is closed."))
       (proc (session-conn s)))))
+;; Trusted host file-picker boundary, deliberately outside the wire
+;; command dispatcher. The lock serializes export with task mutations.
+(define (planning-export-snapshot! s target)
+  (with-session s (lambda (conn) (candidate-write-snapshot! conn target))))
 (define (close-planning-session! s)
   (call-with-semaphore (session-lock s)
     (lambda ()

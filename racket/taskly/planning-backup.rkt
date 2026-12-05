@@ -5,7 +5,7 @@
 (require db json racket/list racket/string racket/match
          "planning.rkt" "validation.rkt" "errors.rkt" "clock.rkt")
 (provide candidate-export-v2 candidate-restore-v2! validate-backup-v2
-         legacy-backup->v2)
+         candidate-validate-live! legacy-backup->v2)
 
 (define (bad why) (raise-taskly 'validation 2 (string-append "Invalid planning backup: " why)))
 (define max-bytes (* 5 1024 1024))
@@ -35,23 +35,31 @@
   (for/list ([row (in-list (query-rows conn
               (format "SELECT ~a FROM ~a ORDER BY ~a" (columns spec) (car spec) (columns spec))))])
     (for/list ([v (in-vector row)]) (sql->json v))))
+;; Both entry points read one consistent transaction snapshot. Only the
+;; bounded exchange path serializes JSON or enforces file-size/row limits.
+(define (candidate-payload conn)
+  (for/fold ([out (hasheq 'format "taskly-backup" 'version 2
+                          'sequence
+                          (for/list ([row (in-list (query-rows conn "SELECT name,seq FROM sqlite_sequence WHERE name IN ('lists','tasks','areas') ORDER BY name"))])
+                            (vector->list row)))])
+            ([spec (in-list tables)])
+    (hash-set out (car spec) (export-table conn spec))))
+
 (define (candidate-export-v2 conn)
   (require-v6 conn)
   (call-with-transaction conn
+    (lambda () (validate-backup-v2 (candidate-payload conn)))))
+
+(define (candidate-validate-live! conn)
+  (require-v6 conn)
+  (call-with-transaction conn
     (lambda ()
-      (define payload
-        (for/fold ([out (hasheq 'format "taskly-backup" 'version 2
-                                'sequence
-                                (for/list ([row (in-list (query-rows conn "SELECT name,seq FROM sqlite_sequence WHERE name IN ('lists','tasks','areas') ORDER BY name"))])
-                                  (vector->list row)))])
-                  ([spec (in-list tables)])
-          (hash-set out (car spec) (export-table conn spec))))
-      (validate-backup-v2 payload)
-      payload)))
+      (validate-v2 (candidate-payload conn) #f)
+      (void))))
 
 (define (get-rows p key count [limit 30000])
   (define rows (hash-ref p key #f))
-  (unless (and (list? rows) (<= (length rows) limit)
+  (unless (and (list? rows) (or (not limit) (<= (length rows) limit))
                (andmap (lambda (r) (and (list? r) (= (length r) count))) rows))
     (bad (format "invalid ~a rows" key)))
   rows)
@@ -75,17 +83,21 @@
        (boolean? (hash-ref x 'done 'missing))))
 (define (time? x) (and (string? x) (regexp-match? #px"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" x)))
 
-(define (validate-backup-v2 p)
+(define (validate-backup-v2 p) (validate-v2 p #t))
+
+(define (validate-v2 p exchange?)
   (check (and (hash? p) (equal? (hash-ref p 'format #f) "taskly-backup")
               (equal? (hash-ref p 'version #f) 2)) "format/version")
-  (check (<= (bytes-length (jsexpr->bytes p)) max-bytes) "backup exceeds 5 MB")
-  (define lists (get-rows p 'lists 5 10000))
-  (define tasks (get-rows p 'tasks 12 max-backup-tasks))
-  (define areas (get-rows p 'areas 2 10000))
-  (define links (get-rows p 'project_areas 2 10000))
-  (define plans (get-rows p 'task_plans 8 max-backup-tasks))
-  (define focus (get-rows p 'daily_focus 3))
-  (define order (get-rows (if (hash-has-key? p 'task_order) p (hash-set p 'task_order '())) 'task_order 2 max-backup-tasks))
+  (when exchange?
+    (check (<= (bytes-length (jsexpr->bytes p)) max-bytes) "backup exceeds 5 MB"))
+  (define (cap n) (and exchange? n))
+  (define lists (get-rows p 'lists 5 (cap 10000)))
+  (define tasks (get-rows p 'tasks 12 (cap max-backup-tasks)))
+  (define areas (get-rows p 'areas 2 (cap 10000)))
+  (define links (get-rows p 'project_areas 2 (cap 10000)))
+  (define plans (get-rows p 'task_plans 8 (cap max-backup-tasks)))
+  (define focus (get-rows p 'daily_focus 3 (cap 30000)))
+  (define order (get-rows (if (hash-has-key? p 'task_order) p (hash-set p 'task_order '())) 'task_order 2 (cap max-backup-tasks)))
   (define seq (get-rows p 'sequence 2 3))
   (define li (unique-index lists car "project ID"))
   (define ti (unique-index tasks car "task ID"))

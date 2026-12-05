@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 planning candidate: opt-in persistent database selection with
+  validated restart and rollback on selection-file publication failure.
+- V6 planning candidate: validated database session switching with
+  generation-guarded requests and stale-operation rejection.
+- V6 planning candidate: non-destructive offline V5 copy upgrade with
+  exact legacy data and identity sequence checks before publication.
+- V6 planning candidate: verified full SQLite snapshot export and
+  non-overwriting recovery into a separate database path.
 - Desktop (#157): Settings → 关于 / About — app version and license,
   links to the website, manual, changelog and issue tracker, a manual
   检查更新 / Check for Updates action, the 自动检查更新 toggle and a
@@ -36,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them.
 
 ### Fixed
+- V6 planning candidate: opening a valid database no longer depends on
+  whether its contents fit the bounded JSON backup exchange.
 - Windows installed app (0.1.0): started from the Start menu, `Taskly.exe`
   opened a console window that kept printing `[glaze-win-webview]` lines,
   and its window had no icon (blank title-bar and task-bar button). Both
