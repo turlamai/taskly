@@ -279,3 +279,5 @@ In persistent-selection mode only (TASKLY_E2E=1, private TASKLY_PLANNING_SELECTI
 ### Immutable task-client binding
 
 The TypeScript development task client is constructed from one observed status generation. It captures that value for the entire lifetime of the client rather than reading mutable module-level state. Reading status or constructing a new client cannot rebind old event handlers, drafts, callbacks or delayed requests. The real-window verifier receives the same bound client as the workspace. Management actions continue using explicitly observed generations. A successful database switch must discard the old workspace and construct a new client; the server remains the authoritative stale-generation gate.
+
+Acceptance fixture correction: stage picker requests explicitly supply the optional data slot (empty for a single pick), verify the stage acknowledgement before invoking the action, and prepare offline V5 fixtures with journal_mode=DELETE on the owned connection before close. The production rejection of source/target journals remains unchanged. No manual WAL removal or weaker recovery validation.
