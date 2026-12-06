@@ -1,5 +1,5 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { planningCandidate as api, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { createPlanningCandidate, planningCandidateStatus, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
 
 const labels = {
@@ -23,11 +23,15 @@ export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
+  let api:PlanningCandidateClient;
+  try {
+    const binding=await planningCandidateStatus();
+    if(!binding.enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}
+    api=createPlanningCandidate(binding.generation);
+  }catch(e){unavailable(String(e));return;}
   let undoToken:number|null=null;
   const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;undo.id='planningUndo';
-  const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
-  try {if(!(await api.status()).enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}}
-  catch(e){unavailable(String(e));return;}
   const shell=el('main',undefined,'planning-shell'),nav=el('aside'),workspace=el('section',undefined,'workspace');
   nav.id='nav';nav.setAttribute('aria-label',tr('任务导航','Task navigation'));
   workspace.setAttribute('aria-labelledby','heading');
@@ -185,7 +189,7 @@ export async function bootPlanning():Promise<void>{
   }
   await run(refresh);
   if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
-    const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day());
+    const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open)void run(refresh);});
 }

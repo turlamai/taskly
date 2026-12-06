@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 development Glaze host: explicit native database selection and
+  copy preparation from an unbound workspace.
+- V6 development Glaze host: native two-picker recovery and offline
+  upgrade copies with source preservation and no automatic activation.
+- V6 development Glaze host: generation-guarded full SQLite snapshot
+  export through a native save picker, without page-supplied paths.
 - V6 planning candidate: opt-in persistent database selection with
   validated restart and rollback on selection-file publication failure.
 - V6 planning candidate: validated database session switching with

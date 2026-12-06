@@ -2,9 +2,11 @@
 ;; Host-owned V6 activation boundary. No browser-supplied paths or
 ;; V5 configuration changes. One manager owns one active session.
 (require racket/file racket/path "planning-session.rkt" "planning-wire.rkt" "errors.rkt"
-         "planning-selection-file.rkt")
+         "planning-selection-file.rkt" "planning-snapshot-file.rkt")
 (provide make-planning-manager planning-manager-state
          planning-manager-activate! planning-manager-restore! planning-manager-close! planning-manager-dispatch!
+         planning-manager-export-snapshot! planning-manager-prepare-copy!
+         planning-manager-select!
          (struct-out planning-selection))
 
 (struct planning-selection (path generation) #:transparent)
@@ -75,8 +77,46 @@
   ;; a database switch. Never pass the raw session to the host.
   (locked m
     (lambda ()
-      (unless (and (exact-nonnegative-integer? generation)
-                   (= generation (manager-generation m)))
-        (fail "Stale planning database generation."))
-      (unless (manager-session m) (fail "No active planning database."))
+      (require-generation! m generation)
       (planning-rpc/json (manager-session m) method args))))
+
+(define (check-generation! m generation)
+  (unless (and (exact-nonnegative-integer? generation)
+               (= generation (manager-generation m)))
+    (fail "Stale planning database generation.")))
+(define (require-generation! m generation)
+  (check-generation! m generation)
+  (unless (manager-session m) (fail "No active planning database.")))
+
+;; Native selection may repair an empty or missing selection. #f only
+;; checks the generation before opening the picker.
+(define (planning-manager-select! m generation [target #f])
+  (locked m
+    (lambda ()
+      (check-generation! m generation)
+      (if target (activate-locked! m target) (selection m)))))
+
+;; Trusted host-only operation. #f is the pre-dialog check, not an
+;; export. Revalidate after the picker returns under the same lock used
+;; by dispatch and activation; a delayed picker cannot export a new DB.
+(define (planning-manager-export-snapshot! m generation [target #f])
+  (locked m
+    (lambda ()
+      (require-generation! m generation)
+      (if target
+          (planning-export-snapshot! (manager-session m) target)
+          #t))))
+
+;; Native-host-only: prepare an independent verified copy, never select
+;; it automatically. Both paths originate from the trusted host picker.
+(define (planning-manager-prepare-copy! m generation kind source target)
+  (locked m
+    (lambda ()
+      (check-generation! m generation)
+      (when (and (manager-session m) (file-exists? source)
+                 (equal? (file-or-directory-identity source) (manager-identity m)))
+        (fail "Close the source database before preparing a copy."))
+      (case kind
+        [(recover) (recover-planning-snapshot! source target)]
+        [(upgrade) (prepare-v6-copy! source target)]
+        [else (fail "Unknown planning copy operation.")]))))

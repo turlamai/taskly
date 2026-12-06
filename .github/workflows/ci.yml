@@ -67,6 +67,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Planning prototype rules
         run: node --test design/prototype/planning-rules.test.cjs
+      - name: Planning workspace generation isolation
+        run: node --experimental-strip-types --test packages/core/tests/planning-generation.test.mjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend
@@ -153,6 +155,8 @@ jobs:
         run: raco make backend/main.rkt
       - name: Adapter contract tests (28 RPC routes over the real engine)
         run: racket backend/tests/adapter-test.rkt
+      - name: Planning candidate host regression tests
+        run: racket backend/tests/planning-candidate-test.rkt
       - name: Glaze schema baseline is compatible
         run: raco glaze schema check --json
 

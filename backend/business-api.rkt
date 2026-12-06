@@ -173,7 +173,9 @@
               (with-handlers ([exn:fail? (lambda (e) (async-channel-put reply (cons 'error e)))])
                 (async-channel-put reply (cons 'ok (thunk))))
               (loop)))))))))
-(provide start-business-worker! planning-candidate/json close-planning-candidate!)
+(provide start-business-worker! planning-candidate/json close-planning-candidate!
+         planning-candidate-export! planning-candidate-prepare-copy!
+         planning-candidate-select! planning-candidate-copy-check!)
 (define (on-business-worker thunk)
   (unless (unbox worker) (error 'taskly "business worker not started"))
   (define reply (make-async-channel))
@@ -241,3 +243,40 @@
 (define (close-planning-candidate!)
   (when (unbox worker)
     (on-business-worker (lambda () (candidate-close! candidate)))))
+
+(define (planning-candidate-export! generation [target #f])
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       (candidate-export-snapshot! candidate generation target)))))
+
+(define (planning-candidate-prepare-copy! generation kind source target)
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       ;; The V5 service and candidate share this worker. Reject the
+       ;; process-owned source by file identity, even through an alias.
+       (when (engine:active-database-file? source)
+         (error 'planning "Close the active V5 database before preparing a copy."))
+       (candidate-prepare-copy! candidate generation kind source target)))))
+
+(define (planning-candidate-select! generation [target #f])
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       (when (and target (engine:active-database-file? target))
+         (error 'planning "Close the active V5 database before opening a V6 database."))
+       (candidate-select! candidate generation target)))))
+(define (planning-candidate-copy-check! generation)
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       (candidate-copy-check! candidate generation)))))

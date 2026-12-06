@@ -321,7 +321,12 @@
   ;; carrier and the persistent business worker. No path from the page.
   [(POST "api/host/planning_candidate" #:returns GValue)
    (planningCandidate [method GString] [args GValue])
-   (planning-candidate/json method args)]
+   (cond
+     [(equal? method "export-snapshot") (host-planning-export! args)]
+     [(equal? method "recover-copy") (host-planning-copy! 'recover args)]
+     [(equal? method "upgrade-copy") (host-planning-copy! 'upgrade args)]
+     [(equal? method "select-database") (host-planning-select! args)]
+     [else (planning-candidate/json method args)])]
 
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
   ;; The web UI carries an in-page journey harness (#e2e) because glaze
@@ -517,8 +522,11 @@
 ;; without an OS modal; production always opens the real picker.
 (define (consume-staged-pick!)
   (define p (unbox e2e-next-pick))
-  (set-box! e2e-next-pick #f)
-  p)
+  (cond
+    [(pair? p)
+     (set-box! e2e-next-pick (and (pair? (cdr p)) (cdr p)))
+     (car p)]
+    [else (set-box! e2e-next-pick #f) p]))
 (define (host-pick-folder title)
   (or (and (e2e-enabled?) (consume-staged-pick!))
       (pick-folder #:title title)))
@@ -526,8 +534,78 @@
   (or (and (e2e-enabled?) (consume-staged-pick!))
       (pick-file #:title title #:filters filters)))
 
+;; Same route signature; the destination is chosen only by the native
+;; host. The worker is not blocked waiting on the OS dialog.
+(define (planning-file-generation args)
+  (require-e2e!)
+  (unless (and (hash? args) (= (hash-count args) 2)
+               (hash-has-key? args 'generation)
+               (let ([payload (hash-ref args 'payload #f)])
+                 (and (hash? payload) (zero? (hash-count payload)))))
+    (bad-param "Expected planning generation and empty file-operation payload."))
+  (hash-ref args 'generation))
+
+(define (host-planning-export! args)
+  (define generation (planning-file-generation args))
+  (planning-candidate-export! generation)
+  (define target
+    (or (consume-staged-pick!)
+        (save-file-dialog
+         #:title (if (equal? (config-language (read-config)) "zh")
+                     "保存数据库备份" "Save database snapshot")
+         #:default-name "taskly-snapshot.sqlite"
+         #:filters '())))
+  (cond
+    [(not (path-string? target)) (hasheq 'status "cancelled")]
+    [else
+     (planning-candidate-export! generation target)
+     (hasheq 'status "exported")]))
+
+;; Choosing a source and a new destination is deliberately separate
+;; from activation. The user keeps both original and current database.
+(define (host-planning-copy! kind args)
+  (define generation (planning-file-generation args))
+  (planning-candidate-copy-check! generation)
+  (define zh? (equal? (config-language (read-config)) "zh"))
+  (define upgrade? (eq? kind 'upgrade))
+  (define source
+    (host-pick-file
+     (if upgrade?
+         (if zh? "选择已关闭的 V5 数据库" "Choose a closed V5 database")
+         (if zh? "选择独立数据库备份" "Choose a standalone database snapshot"))
+     '()))
+  (cond
+    [(not (path-string? source)) (hasheq 'status "cancelled")]
+    [else
+     (define target
+       (or (consume-staged-pick!)
+           (save-file-dialog
+            #:title (if upgrade?
+                        (if zh? "保存升级后的新副本" "Save upgraded database copy")
+                        (if zh? "恢复为新数据库" "Restore to a new database"))
+            #:default-name (if upgrade? "taskly-upgraded.sqlite" "taskly-recovered.sqlite")
+            #:filters '())))
+     (cond
+       [(not (path-string? target)) (hasheq 'status "cancelled")]
+       [else
+        (planning-candidate-prepare-copy! generation kind source target)
+        (hasheq 'status "prepared")])]))
+
+(define (host-planning-select! args)
+  (define generation (planning-file-generation args))
+  (planning-candidate-select! generation)
+  (define target
+    (host-pick-file
+     (if (equal? (config-language (read-config)) "zh")
+         "打开 V6 数据库" "Open V6 database")
+     '()))
+  (if (path-string? target)
+      (let ([state (planning-candidate-select! generation target)])
+        (hasheq 'status "selected" 'generation (hash-ref state 'generation)))
+      (hasheq 'status "cancelled")))
+
 (define (require-e2e!)
-  (unless e2e-enabled? (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))
+  (unless (e2e-enabled?) (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))
 
 (define (host-e2e-state)
   (require-e2e!)
@@ -548,6 +626,12 @@
      ;; Acceptance seam: the next native picker call returns this path
      ;; instead of opening an OS modal (headless runners cannot click one).
      (set-box! e2e-next-pick path)
+     (hasheq 'exists #t)]
+    [(string=? op "stage_pick_pair")
+     ;; Two native selections, consumed once in order by the verifier.
+     (unless (and (non-empty-string? path) (non-empty-string? data))
+       (bad-param "Two staged paths are required."))
+     (set-box! e2e-next-pick (list path data))
      (hasheq 'exists #t)]
     [(string=? op "unlink")
      (with-handlers ([exn:fail? (lambda (_) (void))]) (delete-file path))
@@ -630,3 +714,6 @@
      #:current-version app-version))
   (stop)
   (host-teardown!))
+;; Test-only bindings, not a new host route or public RPC.
+(module+ e2e-test
+  (provide host-e2e-state host-e2e-fs host-e2e-report!))

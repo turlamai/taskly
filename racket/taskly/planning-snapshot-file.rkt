@@ -10,7 +10,7 @@
   (or (file-exists? path) (directory-exists? path) (link-exists? path)))
 (define (sidecars? path)
   (for/or ([suffix '("-wal" "-shm" "-journal")])
-    (occupied? (string-append (path->string path) suffix))))
+    (and (occupied? (string-append (path->string path) suffix)) suffix)))
 (define (check-target! path)
   (when (or (occupied? path) (sidecars? path))
     (fail "Snapshot destination or journal already exists.")))
@@ -80,8 +80,11 @@
 
 (define (prepare-v6-copy! source target)
   (define original (path->complete-path source))
-  (unless (and (file-exists? original) (not (sidecars? original)))
-    (fail "Close the V5 database and resolve its journals before upgrading."))
+  (unless (file-exists? original)
+    (fail "V5 database does not exist."))
+  (define sidecar (sidecars? original))
+  (when sidecar
+    (fail (format "Close the V5 database and resolve its journals before upgrading (~a)." sidecar)))
   (check-target! (path->complete-path target))
   (with-readonly original
     (lambda (conn)
