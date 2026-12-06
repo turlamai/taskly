@@ -366,6 +366,77 @@
                    (> (hash-ref result 'generation -1) export-generation)
                    (hash? old) (hash-has-key? old 'error)
                    (equal? recovered (read-planning-selection candidate-selection))))))
+     ;; Extend the carrier checks with independent visible actions in
+     ;; the real WebView. Each phase has one staged native operation and
+     ;; a bounded report wait; the selection phase must survive reload.
+     (define visible-copies-ok?
+       (and selection-ok?
+            (let ()
+              (define active (build-path (current-taskly-home) "planning-recovered.sqlite"))
+              (define source (build-path (current-taskly-home) "planning-export.sqlite"))
+              (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
+              (define recovered (build-path (current-taskly-home) "planning-ui-recovered.sqlite"))
+              (define upgraded (build-path (current-taskly-home) "planning-ui-upgraded.sqlite"))
+              (define source-bytes (file->bytes source))
+              (define legacy-bytes (file->bytes legacy))
+              (define binding (post-json url "api/host/planning_candidate"
+                                         (hasheq 'method "status" 'args (hasheq))))
+              (define generation (and (hash? binding) (hash-ref binding 'generation #f)))
+              (define (phase mode source target)
+                (stage-planning-pick! url source target)
+                (webview-navigate wv
+                  (string-append url "?planning-db-e2e=" mode
+                                 "&planning-db-generation=" (number->string generation) "#planning"))
+                (define id (string-append "planning-database-ui-" mode))
+                (define until (+ (current-inexact-milliseconds) 30000))
+                (let loop ()
+                  (define state (post-json url "api/host/e2e" (hasheq)))
+                  (define reports (and (hash? state) (hash-ref state 'reports '())))
+                  (define report
+                    (and (list? reports)
+                         (for/first ([r (in-list reports)]
+                                     #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
+                  (cond
+                    [report
+                     (printf "[verify:planning] ~a ok=~a ~a\n" id (hash-ref report 'ok #f)
+                             (hash-ref report 'detail ""))
+                     (eq? #t (hash-ref report 'ok #f))]
+                    [(>= (current-inexact-milliseconds) until) #f]
+                    [else (sleep 0.25) (loop)])))
+              (define (verified? path empty?)
+                (and (file-exists? path)
+                     (let ([conn (sqlite3-connect #:database path #:mode 'read-only)])
+                       (dynamic-wind void
+                         (lambda ()
+                           (and (= 6 (query-value conn "PRAGMA user_version"))
+                                (equal? '("ok") (query-list conn "PRAGMA integrity_check"))
+                                (if empty?
+                                    (= 0 (query-value conn "SELECT count(*) FROM tasks"))
+                                    (> (query-value conn "SELECT count(*) FROM tasks") 0))))
+                         (lambda () (disconnect conn))))))
+              (and (exact-positive-integer? generation)
+                   (phase "recover" source recovered)
+                   (verified? recovered #f)
+                   (equal? source-bytes (file->bytes source))
+                   (equal? active (read-planning-selection candidate-selection))
+                   (phase "upgrade" legacy upgraded)
+                   (verified? upgraded #t)
+                   (equal? legacy-bytes (file->bytes legacy))
+                   (equal? active (read-planning-selection candidate-selection))
+                   (equal? binding
+                           (post-json url "api/host/planning_candidate"
+                                      (hasheq 'method "status" 'args (hasheq))))
+                   (phase "select" upgraded #f)
+                   (equal? upgraded (read-planning-selection candidate-selection))
+                   (let ([next (post-json url "api/host/planning_candidate"
+                                          (hasheq 'method "status" 'args (hasheq)))]
+                         [old (post-json url "api/host/planning_candidate"
+                                         (hasheq 'method "snapshot"
+                                                 'args (hasheq 'generation generation
+                                                               'payload (hasheq 'day "2026-12-03"
+                                                                                'view "all" 'project 'null))))])
+                     (and (hash? next) (> (hash-ref next 'generation -1) generation)
+                          (hash? old) (hash-has-key? old 'error)))))))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -451,6 +522,7 @@
                  (cons 'planning-native-export export-ok?)
                  (cons 'planning-native-copy copy-ok?)
                  (cons 'planning-native-selection selection-ok?)
+                 (cons 'planning-visible-copy-and-rebind visible-copies-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 

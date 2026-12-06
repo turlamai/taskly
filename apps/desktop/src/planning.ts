@@ -208,5 +208,10 @@ export async function bootPlanning():Promise<void>{
   if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
+  const dbMode=new URLSearchParams(location.search).get('planning-db-e2e');
+  if(dbMode==='recover'||dbMode==='upgrade'||dbMode==='select'){
+    const { runDatabaseE2E }=await import('./planning-e2e');
+    void runDatabaseE2E(day(),api,boundGeneration,dbMode);
+  }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open&&!database.element.open)void run(refresh);});
 }

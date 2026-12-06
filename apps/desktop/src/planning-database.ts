@@ -57,7 +57,12 @@ export function createDatabaseDialog(binding?: Binding) {
     const url=new URL(location.href);
     url.searchParams.delete('planning-e2e');
     restarting=true;
-    location.replace(url.href);
+    try {
+      // A same-URL hash navigation is not a reliable document restart.
+      // Reload explicitly so no previous workspace handlers survive.
+      if(url.href===location.href)location.reload();
+      else location.replace(url.href);
+    }catch(e){restarting=false;throw e;}
   };
   restart.addEventListener('click',reload);
   done.addEventListener('click',()=>{if(!pending)dialog.close();});

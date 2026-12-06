@@ -102,3 +102,45 @@ export async function runPlanningE2E(day:string,api:PlanningCandidateClient){
     await report('done',true,'candidate DOM journey completed');
   }catch(e){const msg=e instanceof Error?e.message:String(e);await report(stage,false,msg);await report('done',false,msg);}
 }
+
+/** Separate verifier phase after the original task and carrier journeys.
+ * The host stages picker responses before navigation, never via page args.
+ */
+export async function runDatabaseE2E(day:string,api:PlanningCandidateClient,generation:number,mode:'recover'|'upgrade'|'select'){
+  try{await apiPost('api/host/e2e',{});}catch{return;}
+  const id='database-ui-'+mode;
+  try{
+    const old=Number(new URLSearchParams(location.search).get('planning-db-generation'));
+    assert(Number.isSafeInteger(old)&&old>0,'missing verifier generation');
+    await until(()=>idle(),'database workspace ready');
+    const before=await api.snapshot(day,'all');
+    if(mode==='select'&&generation>old){
+      // This phase is reached only by a new document after selection.
+      assert(before.tasks.length===0,'new database must be empty');
+      assert(!document.querySelector('[data-task-id]'),'old task DOM survived');
+      assert(get<HTMLInputElement>('#planningCapture').value==='','old draft survived');
+      assert(!get<HTMLDialogElement>('#databaseDialog').open,'old modal survived');
+      await report(id,true,'new empty database bound after document reload');
+      return;
+    }
+    assert(generation===old,'unexpected generation before file operation');
+    assert(before.tasks.length>0,'source workspace fixture missing tasks');
+    get<HTMLButtonElement>('#databaseOpen').click();
+    const action=mode==='recover'?'#dbRecover':mode==='upgrade'?'#dbUpgrade':'#dbSelect';
+    await until(()=>get<HTMLDialogElement>('#databaseDialog').open&&!get<HTMLButtonElement>(action).disabled,'database operation enabled');
+    if(mode==='select'){
+      get<HTMLButtonElement>(action).click();
+      // On success this document unloads; the next boot reports the
+      // verdict. If it stays alive, report the visible error or timeout.
+      await until(()=>get<HTMLElement>('#databaseOutcome').dataset.result==='error','selection did not reload');
+      throw new Error(get<HTMLElement>('#databaseOutcome').textContent||'selection failed');
+    }
+    get<HTMLButtonElement>(action).click();
+    await until(()=>['prepared','error'].includes(get<HTMLElement>('#databaseOutcome').dataset.result||''),'copy outcome');
+    assert(get<HTMLElement>('#databaseOutcome').dataset.result==='prepared',get<HTMLElement>('#databaseOutcome').textContent||'copy failed');
+    assert(JSON.stringify(await api.snapshot(day,'all'))===JSON.stringify(before),'copy changed current database');
+    get<HTMLButtonElement>('#databaseDone').click();
+    await until(()=>!get<HTMLDialogElement>('#databaseDialog').open,'close database dialog');
+    await report(id,true,'copy prepared without switching current workspace');
+  }catch(e){await report(id,false,e instanceof Error?e.message:String(e));}
+}
