@@ -15,6 +15,7 @@
          json
          db
          (only-in "racket/taskly/db.rkt" create-taskly-db close-taskly-db)
+         "backend/tests/offline-v5-fixture.rkt"
          "racket/taskly/planning-store.rkt"
          "racket/taskly/planning-selection-file.rkt"
          net/url
@@ -66,6 +67,18 @@
   (close-input-port resp)
   (with-handlers ([exn:fail? (lambda (_) text)])
     (string->jsexpr text)))
+
+;; Fail fast on a rejected test seam request. Never accidentally open a
+;; real native modal in unattended acceptance. All carrier fields are
+;; explicit, including the optional string slot.
+(define (stage-planning-pick! base source [target #f])
+  (define result
+    (post-json base "api/host/e2e_fs"
+               (hasheq 'op (if target "stage_pick_pair" "stage_pick")
+                       'path (path->string source)
+                       'data (if target (path->string target) ""))))
+  (unless (and (hash? result) (eq? (hash-ref result 'exists #f) #t))
+    (error 'verify "Could not stage planning file picker: ~v" result)))
 
 (define-values (_kind stop)
   (run-app
@@ -260,8 +273,7 @@
               (define stale (export-request (add1 export-generation) (hasheq)))
               (define injected (export-request export-generation
                                                (hasheq 'path (path->string export-target))))
-              (post-json url "api/host/e2e_fs"
-                         (hasheq 'op "stage_pick" 'path (path->string export-target)))
+              (stage-planning-pick! url export-target)
               (define result (export-request export-generation (hasheq)))
               (and (hash? stale) (hash-has-key? stale 'error)
                    (hash? injected) (hash-has-key? injected 'error)
@@ -274,8 +286,7 @@
                                        (> (query-value conn "SELECT count(*) FROM tasks") 0)))
                        (lambda () (disconnect conn))))
                    (let ([bytes (file->bytes export-target)])
-                     (post-json url "api/host/e2e_fs"
-                                (hasheq 'op "stage_pick" 'path (path->string export-target)))
+                     (stage-planning-pick! url export-target)
                      (define collision (export-request export-generation (hasheq)))
                      (and (hash? collision) (hash-has-key? collision 'error)
                           (equal? bytes (file->bytes export-target))))))))
@@ -285,15 +296,14 @@
               (define recovered (build-path (current-taskly-home) "planning-recovered.sqlite"))
               (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
               (define upgraded (build-path (current-taskly-home) "planning-upgraded.sqlite"))
-              (close-taskly-db (create-taskly-db legacy))
+              (create-offline-v5! legacy)
               (define legacy-bytes (file->bytes legacy))
               (define backup-bytes (file->bytes export-target))
               (define (request method generation payload)
                 (post-json url "api/host/planning_candidate"
                            (hasheq 'method method 'args (hasheq 'generation generation 'payload payload))))
               (define (stage source target)
-                (post-json url "api/host/e2e_fs"
-                           (hasheq 'op "stage_pick_pair" 'path (path->string source) 'data (path->string target))))
+                (stage-planning-pick! url source target))
               (define stale (request "recover-copy" (add1 export-generation) (hasheq)))
               (define injected (request "upgrade-copy" export-generation (hasheq 'source (path->string legacy))))
               (stage export-target recovered)
@@ -324,6 +334,28 @@
               (make-directory* evidence-dir)
               (copy-file planning-shot dest #:exists-ok? #t)
               dest)))
+     ;; Select the recovered file after capturing the original workspace.
+     (define selection-ok?
+       (and copy-ok?
+            (let ()
+              (define recovered (build-path (current-taskly-home) "planning-recovered.sqlite"))
+              (define (request method generation payload)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method method 'args (hasheq 'generation generation 'payload payload))))
+              (define management (post-json url "api/host/planning_candidate"
+                                          (hasheq 'method "selection-status" 'args (hasheq))))
+              (define injected (request "select-database" export-generation
+                                       (hasheq 'path (path->string recovered))))
+              (stage-planning-pick! url recovered)
+              (define result (request "select-database" export-generation (hasheq)))
+              (define old (request "snapshot" export-generation
+                                   (hasheq 'day "2026-12-03" 'view "all" 'project 'null)))
+              (and (hash? management) (eq? #t (hash-ref management 'selected #f))
+                   (hash? injected) (hash-has-key? injected 'error)
+                   (hash? result) (equal? (hash-ref result 'status #f) "selected")
+                   (> (hash-ref result 'generation -1) export-generation)
+                   (hash? old) (hash-has-key? old 'error)
+                   (equal? recovered (read-planning-selection candidate-selection))))))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -399,6 +431,7 @@
                  (cons 'planning-done (planning-ok? "planning-done"))
                  (cons 'planning-native-export export-ok?)
                  (cons 'planning-native-copy copy-ok?)
+                 (cons 'planning-native-selection selection-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 

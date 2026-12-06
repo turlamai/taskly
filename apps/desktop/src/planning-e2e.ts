@@ -1,6 +1,6 @@
 // Runs only in the explicit verifier page, after the host's candidate gate.
 // Drive real DOM controls; use RPC reads only to independently verify state.
-import { apiPost, planningCandidate as api } from '@taskly/core';
+import { apiPost, type PlanningCandidateClient } from '@taskly/core';
 const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 function assert(ok:unknown, message:string):asserts ok {if(!ok)throw new Error(message);}
 async function until(test:()=>boolean|Promise<boolean>, label:string){
@@ -13,7 +13,7 @@ function get<T extends HTMLElement>(selector:string):T {
 }
 const idle=()=>!document.querySelector('.planning-shell[aria-busy="true"]');
 const report=(id:string,ok:boolean,detail:string)=>apiPost<boolean>('api/host/e2e_report',{id:'planning-'+id,ok,detail});
-export async function runPlanningE2E(day:string){
+export async function runPlanningE2E(day:string,api:PlanningCandidateClient){
   // Additional host gate prevents normal pages from running the harness.
   try{await apiPost('api/host/e2e',{});}catch{return;}
   let stage='capture';
