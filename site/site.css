@@ -86,3 +86,13 @@ html[data-theme="dark"] .start-links a { color: var(--kit-accent); }
 /* ---------- Icon visibility per theme ---------- */
 html[data-theme="light"] .kit-icon-moon { display: none; }
 html[data-theme="dark"] .kit-icon-sun { display: none; }
+
+/* Workflow-specific content inside the shared evidence frame. */
+.vs-boards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.vs-task { min-width: 0; overflow-wrap: anywhere; }
+.vs-task > span:nth-child(2) { min-width: 0; }
+.vs-mini-tag { flex: none; }
+.vs-stage { display: grid; gap: 12px; }
+.vs-step { border-top: 1px solid var(--kit-border); padding-top: 12px; }
+.vs-step p { margin-top: 4px; font-size: .875rem; color: var(--kit-text-2); }
+@media (max-width: 1000px) { .vs-boards { grid-template-columns: minmax(0, 1fr); } }
