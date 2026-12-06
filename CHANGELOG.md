@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them.
 
 ### Fixed
+- Host acceptance handlers now evaluate the explicit E2E gate before
+  accepting test-only filesystem or report operations.
 - Shared date parsing: mixed-case AM/PM and day modifiers recognized by
   quick add now parse consistently in the CLI and desktop core.
 - V6 planning candidate: preserve valid dormant legacy reminder times in
