@@ -1,6 +1,7 @@
 #lang racket/base
 (require db rackunit racket/file
          "../planning-candidate.rkt"
+         "offline-v5-fixture.rkt"
          "../../racket/taskly/db.rkt"
          "../../racket/taskly/planning-store.rkt")
 (define root (make-temporary-file "taskly-candidate-host-~a" 'directory))
@@ -9,17 +10,6 @@
 (define c (make-planning-candidate))
 (define day "2026-12-03")
 (define plan (hasheq 'schedule "dated" 'start day 'deadline day 'recurrence "weekly" 'anchor 'null))
-;; A closed offline V5 fixture must be standalone on every SQLite
-;; platform. Switch to rollback-journal mode on the owned connection
-;; before close; never manually remove WAL/SHM from a database.
-(define (create-offline-v5! path)
-  (define fixture (create-taskly-db path))
-  (dynamic-wind void
-    (lambda ()
-      (unless (equal? (query-value (taskly-db-connection fixture)
-                                   "PRAGMA journal_mode=DELETE") "delete")
-        (error 'test "Could not prepare standalone V5 fixture.")))
-    (lambda () (close-taskly-db fixture))))
 (define (migrate path)
   (define conn (sqlite3-connect #:database path #:mode 'read/write))
   (dynamic-wind void (lambda () (migrate-planning-candidate! conn)) (lambda () (disconnect conn))))

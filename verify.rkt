@@ -14,7 +14,8 @@
          glaze/tray/main
          json
          db
-         (only-in "racket/taskly/db.rkt" create-taskly-db close-taskly-db taskly-db-connection)
+         (only-in "racket/taskly/db.rkt" create-taskly-db close-taskly-db)
+         "backend/tests/offline-v5-fixture.rkt"
          "racket/taskly/planning-store.rkt"
          "racket/taskly/planning-selection-file.rkt"
          net/url
@@ -295,16 +296,7 @@
               (define recovered (build-path (current-taskly-home) "planning-recovered.sqlite"))
               (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
               (define upgraded (build-path (current-taskly-home) "planning-upgraded.sqlite"))
-              ;; This fixture is deliberately offline. Normalize its
-              ;; journal mode before closing, rather than deleting WAL
-              ;; files or weakening the real copy safety boundary.
-              (define legacy-db (create-taskly-db legacy))
-              (dynamic-wind void
-                (lambda ()
-                  (unless (equal? (query-value (taskly-db-connection legacy-db)
-                                               "PRAGMA journal_mode=DELETE") "delete")
-                    (error 'verify "Could not prepare standalone V5 fixture.")))
-                (lambda () (close-taskly-db legacy-db)))
+              (create-offline-v5! legacy)
               (define legacy-bytes (file->bytes legacy))
               (define backup-bytes (file->bytes export-target))
               (define (request method generation payload)
