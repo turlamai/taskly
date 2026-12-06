@@ -9,6 +9,17 @@
 (define c (make-planning-candidate))
 (define day "2026-12-03")
 (define plan (hasheq 'schedule "dated" 'start day 'deadline day 'recurrence "weekly" 'anchor 'null))
+;; A closed offline V5 fixture must be standalone on every SQLite
+;; platform. Switch to rollback-journal mode on the owned connection
+;; before close; never manually remove WAL/SHM from a database.
+(define (create-offline-v5! path)
+  (define fixture (create-taskly-db path))
+  (dynamic-wind void
+    (lambda ()
+      (unless (equal? (query-value (taskly-db-connection fixture)
+                                   "PRAGMA journal_mode=DELETE") "delete")
+        (error 'test "Could not prepare standalone V5 fixture.")))
+    (lambda () (close-taskly-db fixture))))
 (define (migrate path)
   (define conn (sqlite3-connect #:database path #:mode 'read/write))
   (dynamic-wind void (lambda () (migrate-planning-candidate! conn)) (lambda () (disconnect conn))))
@@ -71,7 +82,7 @@
    (define recovered (build-path root "recovered.sqlite"))
    (define upgraded (build-path root "upgraded.sqlite"))
    (define legacy (build-path root "legacy.sqlite"))
-   (close-taskly-db (create-taskly-db legacy))
+   (create-offline-v5! legacy)
    (define legacy-bytes (file->bytes legacy))
    (check-exn exn:fail? (lambda () (candidate-prepare-copy! c second 'recover backup recovered)))
    (check-false (file-exists? recovered))
@@ -167,7 +178,7 @@
       (define initial (state))
       (check-equal? initial (hasheq 'available #t 'selected #f 'generation 0))
       (check-equal? (status) (hasheq 'enabled #f))
-      (close-taskly-db (create-taskly-db legacy))
+      (create-offline-v5! legacy)
       (check-true (candidate-copy-check! adapter 0))
       (check-equal? (candidate-prepare-copy! adapter 0 'upgrade legacy upgraded) upgraded)
       (check-equal? (state) initial)
