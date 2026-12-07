@@ -282,3 +282,7 @@ Starting #186 41c9031668813e0c1cffc0d63220c35f84c425cf; central policy b37c5815a
 ### State-aware startup draft integration
 
 Prototype checkpoint 68927c1610fac057a64594db81639810087dbdc4 precedes implementation. Candidate startup reads host discovery after an unsuccessful bind; no raw backend exception in the startup canvas. Fresh/legacy/recovery contextual buttons open the existing dialog and focus the recommended action. Invalid saved selection and unavailable discovery provide retry only. Unbound management rechecks metadata before enabling actions. Isolated real-window verifier phases close the candidate and exercise missing selection, malformed selection, existing legacy source and missing legacy source, preserving source and metadata bytes and checking absence of task controls. Fresh startup is covered by core discovery and prior creation tests; full fresh unbound window journey remains pending. No production activation or manual visual qualification. Runtime evidence for this new head pending.
+
+### Candidate quick-capture compatibility checkpoint
+
+Starting #186 13940fe5194175b86bdbb7fdc46be647480309fd; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed; declared #169. Reuse existing capture window and CSS without new visual elements; behavioral checkpoint in PRODUCT-SPEC before wiring. Explicit candidate route only, literal Inbox title, no implicit opening or V5 fallback; real-window commit and unbound tests planned. Family visual standard remains unverified.
