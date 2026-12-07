@@ -2,15 +2,15 @@
 import { onEngineChanged, createPlanningCandidate, planningCandidateStatus, planningSelection, type PlanningStartupMode, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
 import { createDatabaseDialog } from './planning-database';
+import { loadPlanningPreferences, createPlanningSettings, planningTr, planningIsZh } from './planning-preferences';
 
 const labels = {
   inbox:['收件箱','Inbox'], today:['今天','Today'], upcoming:['计划中','Upcoming'],
   anytime:['随时','Anytime'], someday:['某天','Someday'], logbook:['已完成','Logbook'],
   all:['全部','All'], project:['项目','Project'],
 } as const;
-const zh = navigator.language.toLowerCase().startsWith('zh');
-const tr = (a:string,b:string) => zh?a:b;
-const label = (v:PlanningView) => labels[v][zh?0:1];
+const tr=planningTr;
+const label = (v:PlanningView) => labels[v][planningIsZh()?0:1];
 const el = <K extends keyof HTMLElementTagNameMap>(tag:K, text?:string, cls?:string):HTMLElementTagNameMap[K] => {
   const x=document.createElement(tag); if(text!==undefined)x.textContent=text; if(cls)x.className=cls; return x;
 };
@@ -23,6 +23,7 @@ const field=(name:string,x:HTMLElement)=>{const l=el('label',name);l.append(x);r
 export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
+  await loadPlanningPreferences();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const unavailable=async()=>{
     type GateMode=PlanningStartupMode|'restore-error'|'unavailable';
@@ -51,12 +52,18 @@ export async function bootPlanning():Promise<void>{
     gate.dataset.mode=mode;
     const retry=button(tr('重新检查','Retry'),()=>location.reload(),action==='retry'?'primary-action':undefined);
     retry.id='databaseGateRetry';
+    let manageDatabase:(()=>void)|undefined;
     if(action==='retry')gate.append(retry);
     else{
       const dialog=createDatabaseDialog();
       const manage=button(action==='new'?tr('创建新数据库','Create new database'):action==='upgrade'?tr('升级旧版数据库','Upgrade previous database'):tr('管理数据库','Manage database'),()=>void dialog.open(action),'primary-action');
       manage.id='databaseGateOpen';gate.append(manage,retry);document.body.append(dialog.element);
+      manageDatabase=()=>void dialog.open();
     }
+    const settings=createPlanningSettings(manageDatabase);
+    const settingsOpen=button(tr('设置','Settings'),()=>void settings.open());
+    settingsOpen.id='planningSettingsOpen';
+    gate.append(settingsOpen);document.body.append(settings.element);
     const expected=new URLSearchParams(location.search).get('planning-startup-e2e');
     if(expected){const {runStartupE2E}=await import('./planning-e2e');void runStartupE2E(expected);}
   };
@@ -96,17 +103,20 @@ export async function bootPlanning():Promise<void>{
   const database=createDatabaseDialog({api,generation:boundGeneration});
   const databaseOpen=button(tr('数据库','Database'),()=>{if(!busy)void database.open();});
   databaseOpen.id='databaseOpen';
+  const settings=createPlanningSettings(()=>void database.open());
+  const settingsOpen=button(tr('设置','Settings'),()=>{if(!busy&&!database.element.open)void settings.open();});
+  settingsOpen.id='planningSettingsOpen';
   const header=el('header',undefined,'workspace-head'),headerText=el('div'),headerActions=el('div',undefined,'header-actions');
-  headerText.append(heading,summary);headerActions.append(databaseOpen);header.append(headerText,headerActions);
+  headerText.append(heading,summary);headerActions.append(databaseOpen,settingsOpen);header.append(headerText,headerActions);
   workspace.append(header,searchForm,quick,daily,filters,tasks,error,status,undo);
-  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog,database.element);
+  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog,database.element,settings.element);
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
   async function refresh(){state=query?await api.search(day(),query):await api.snapshot(day(),view,project);render();}
   searchForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{const old=query;query=search.value.trim();try{await refresh();}catch(e){query=old;throw e;}});});
   sorting.addEventListener('change',render);
   async function run(action:()=>Promise<void>){
-    if(busy||database.element.open)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
+    if(busy||database.element.open||settings.element.open)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
     try{await action();}catch(e){message(e);}
     finally{busy=false;shell.removeAttribute('aria-busy');}
   }
@@ -241,13 +251,13 @@ export async function bootPlanning():Promise<void>{
   }
   let externalChange=false;
   const refreshExternal=()=>{
-    if(!externalChange||document.hidden||busy||detail.open||review.open||projectDialog.open||database.element.open)return;
+    if(!externalChange||document.hidden||busy||detail.open||review.open||projectDialog.open||database.element.open||settings.element.open)return;
     externalChange=false;
     void run(refresh);
   };
   onEngineChanged(()=>{externalChange=true;refreshExternal();});
   window.addEventListener('focus',()=>{externalChange=true;refreshExternal();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){externalChange=true;refreshExternal();}});
-  for(const modal of [detail,review,projectDialog,database.element])modal.addEventListener('close',refreshExternal);
+  for(const modal of [detail,review,projectDialog,database.element,settings.element])modal.addEventListener('close',refreshExternal);
   shell.addEventListener('pointerup',refreshExternal);
 }

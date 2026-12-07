@@ -5,8 +5,7 @@ import { planningSelection, type PlanningCandidateClient } from '@taskly/core';
 type Binding = { api: PlanningCandidateClient; generation: number };
 type State = Awaited<ReturnType<typeof planningSelection.status>>;
 type Action = 'select' | 'new' | 'export' | 'recover' | 'upgrade';
-const zh = navigator.language.toLowerCase().startsWith('zh');
-const tr = (a: string, b: string) => zh ? a : b;
+import { planningTr as tr } from './planning-preferences';
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;

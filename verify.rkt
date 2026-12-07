@@ -676,6 +676,7 @@
                  (cons 'planning-order (planning-ok? "planning-order"))
                  (cons 'planning-cancel (planning-ok? "planning-cancel"))
                  (cons 'planning-done (planning-ok? "planning-done"))
+                 (cons 'planning-preferences (planning-ok? "planning-preferences"))
                  (cons 'planning-visible-export
                        (and (planning-ok? "planning-database-export")
                             (file-exists? visible-backup)

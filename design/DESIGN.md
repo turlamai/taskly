@@ -294,3 +294,7 @@ Spec checkpoint c1af277c1e894962d29a634dbfd4eb850e003399 precedes implementation
 ### Shared preferences prototype checkpoint
 
 Starting #186 3ec868e12acddbb4ec08ae33f5344f1b15e2cef1, central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed, declared #169. Retain the existing Settings dialog and appearance selector, add language with next-boot semantics and a status message. Database management is disabled for blocked selection fixtures. No new visual tokens; family visual gate remains unverified. Prototype simulation does not claim actual persistence.
+
+### Shared preferences draft implementation
+
+Prototype checkpoint 493019914f0cdd5895cd110a01d9f84e0704721e precedes implementation. Reuse validated language/theme config calls and existing modal tokens; initialize before rendering, immediate appearance, language next boot, Settings reachable before selection. Native WebView journey changes and restores both preferences, verifies persistence and task snapshot unchanged. No new database config keys, no implicit reload, no shortcut/autostart/update/default-project parity claim. Production routing and manual visual qualification remain pending; runtime evidence for this head pending.

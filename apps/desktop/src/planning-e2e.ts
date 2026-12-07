@@ -1,6 +1,6 @@
 // Runs only in the explicit verifier page, after the host's candidate gate.
 // Drive real DOM controls; use RPC reads only to independently verify state.
-import { apiPost, type PlanningCandidateClient } from '@taskly/core';
+import { apiPost, getSetting, type PlanningCandidateClient } from '@taskly/core';
 const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 function assert(ok:unknown, message:string):asserts ok {if(!ok)throw new Error(message);}
 async function until(test:()=>boolean|Promise<boolean>, label:string){
@@ -87,6 +87,28 @@ export async function runPlanningE2E(day:string,api:PlanningCandidateClient){
     await until(()=>!get<HTMLDialogElement>('#detail').open,'cancel draft');
     assert((await api.detail(a.id)).title===aTitle,'cancel persisted draft');
     await report(stage,true,'cancel does not persist draft');
+    stage='preferences';
+    const beforePrefs=await api.snapshot(day,'all');
+    get<HTMLButtonElement>('#planningSettingsOpen').click();
+    const appearance=get<HTMLSelectElement>('#appearance');
+    const language=get<HTMLSelectElement>('#planningLanguage');
+    await until(()=>get<HTMLDialogElement>('#settingsDialog').open&&!appearance.disabled,'settings ready');
+    const originalTheme=appearance.value;
+    const originalLanguage=language.value;
+    const alternate=originalTheme==='dark'?'light':'dark';
+    appearance.value=alternate;appearance.dispatchEvent(new Event('change',{bubbles:true}));
+    await until(async()=>!appearance.disabled&&await getSetting('theme')===alternate&&document.documentElement.dataset.tasklyTheme===alternate,'theme persisted and applied');
+    appearance.value=originalTheme;appearance.dispatchEvent(new Event('change',{bubbles:true}));
+    await until(async()=>!appearance.disabled&&await getSetting('theme')===originalTheme,'theme restored');
+    const alternateLanguage=originalLanguage==='zh'?'en':'zh';
+    language.value=alternateLanguage;language.dispatchEvent(new Event('change',{bubbles:true}));
+    await until(async()=>!language.disabled&&await getSetting('language')===alternateLanguage,'language persisted');
+    language.value=originalLanguage;language.dispatchEvent(new Event('change',{bubbles:true}));
+    await until(async()=>!language.disabled&&await getSetting('language')===originalLanguage,'language restored');
+    get<HTMLButtonElement>('#planningSettingsDone').click();
+    await until(()=>!get<HTMLDialogElement>('#settingsDialog').open,'settings closed');
+    assert(JSON.stringify(await api.snapshot(day,'all'))===JSON.stringify(beforePrefs),'preferences changed tasks');
+    await report(stage,true,'shared preferences persisted without changing tasks');
     stage='database-export';
     get<HTMLButtonElement>('#databaseOpen').click();
     await until(()=>get<HTMLDialogElement>('#databaseDialog').open&&!get<HTMLButtonElement>('#dbExport').disabled,'open database controls');
