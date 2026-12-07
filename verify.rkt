@@ -32,6 +32,12 @@
 (define-runtime-path frontend-dist "apps/desktop/dist")
 (define-runtime-path evidence-dir ".glaze/verify")
 
+;; Flush checkpoints immediately: a native runtime abort may otherwise
+;; lose buffered stdout and hide the last operation from CI.
+(define (checkpoint fmt . args)
+  (apply printf (string-append "[verify:stage] " fmt "\n") args)
+  (flush-output (current-output-port)))
+
 ;; Isolation: the verifier never touches the real ~/.taskly — the serve
 ;; thread inherits this parameter (same pattern as the wire tests).
 (current-taskly-home (make-temporary-file "taskly-verify-~a" 'directory))
@@ -181,6 +187,7 @@
      ;; Quick-capture popup: second real window on the #capture route.
      (post-json url "api/rpc/open_database"
                 (hasheq 'path (path->string (build-path db-folder "taskly.sqlite"))))
+     (checkpoint "legacy capture: open")
      (host-open-capture!)
      (define cap-wv (host-capture-window))
      (define cap-deadline (+ (current-inexact-milliseconds) 15000))
@@ -190,6 +197,7 @@
            [(and cap-wv (equal? (webview-title cap-wv) "Taskly Capture Ready")) #t]
            [(>= (current-inexact-milliseconds) cap-deadline) #f]
            [else (sleep 0.1) (loop)])))
+     (checkpoint "legacy capture: ready=~a; screenshot" cap-loaded?)
      (define cap-shot (and cap-wv (webview-capture! cap-wv)))
      (define saved-cap-shot
        (cond
@@ -199,6 +207,7 @@
           (copy-file cap-shot dest #:exists-ok? #t)
           dest]
          [else #f]))
+     (checkpoint "legacy capture: close")
      (define cap-done (post-json url "api/host/capture_done" (hasheq)))
      (sleep 0.8)
      (define cap-closed? (and cap-wv (webview-closed? cap-wv)))
@@ -206,6 +215,7 @@
      ;; Same real window, fresh document load on the #e2e route (a bare
      ;; hash change would not re-run the page); the host gate is open only
      ;; because this verifier sets TASKLY_E2E=1 (production pages inert).
+     (checkpoint "legacy capture: closed=~a; navigate legacy journeys" cap-closed?)
      (webview-navigate wv (string-append url "?e2e=1#e2e"))
      (define e2e-deadline (+ (current-inexact-milliseconds) 180000))
      (define e2e-reports
@@ -242,6 +252,7 @@
      ;; production-window verdicts and evidence.
      (define visible-backup (build-path (current-taskly-home) "planning-visible-backup.sqlite"))
      (stage-planning-pick! url visible-backup visible-backup)
+     (checkpoint "navigate planning journeys")
      (webview-navigate wv (string-append url "?planning-e2e=1#planning"))
      (define planning-deadline (+ (current-inexact-milliseconds) 120000))
      (define planning-reports
@@ -267,6 +278,7 @@
      (define export-binding (post-json url "api/host/planning_candidate"
                                       (hasheq 'method "status" 'args (hasheq))))
      (define export-generation (and (hash? export-binding) (hash-ref export-binding 'generation #f)))
+     (checkpoint "export: begin")
      (define export-ok?
        (and (exact-nonnegative-integer? export-generation)
             (let ()
@@ -294,6 +306,7 @@
                      (define collision (export-request export-generation (hasheq)))
                      (and (hash? collision) (hash-has-key? collision 'error)
                           (equal? bytes (file->bytes export-target))))))))
+     (checkpoint "copy: begin")
      (define copy-ok?
        (and export-ok?
             (let ()
@@ -339,6 +352,7 @@
               (copy-file planning-shot dest #:exists-ok? #t)
               dest)))
      ;; Select the recovered file after capturing the original workspace.
+     (checkpoint "selection: begin")
      (define selection-ok?
        (and copy-ok?
             (let ()
@@ -362,6 +376,7 @@
                    (equal? recovered (read-planning-selection candidate-selection))))))
      ;; Native first-run preparation: retain the current selection,
      ;; and prove cancellation, collision and stale payload guards.
+     (checkpoint "new: begin")
      (define new-ok?
        (and selection-ok?
             (let ()
@@ -409,6 +424,7 @@
      ;; Extend the carrier checks with independent visible actions in
      ;; the real WebView. Each phase has one staged native operation and
      ;; a bounded report wait; the selection phase must survive reload.
+     (checkpoint "visible-copies: begin")
      (define visible-copies-ok?
        (and selection-ok?
             (let ()
@@ -503,11 +519,11 @@
      ;; Open the actual second native window, not a simulated popup in
      ;; the main DOM. Its route remains explicitly candidate-only.
      (define (planning-popup-phase mode)
-       (host-open-capture! #:planning? #t)
-       (define popup (host-capture-window))
+       (checkpoint "planning popup ~a: opening final URL" mode)
+       (define popup (host-open-capture! #:planning? #t #:e2e-mode mode))
+       (checkpoint "planning popup ~a: handle acquired" mode)
        (and popup
             (let ()
-              (webview-navigate popup (string-append url "?planning-capture-e2e=" mode "#planning-capture"))
               (define id (string-append "planning-popup-" mode))
               (define deadline (+ (current-inexact-milliseconds) 30000))
               (let loop ()
@@ -517,12 +533,18 @@
                                     (for/first ([r (in-list reports)]
                                                 #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
                 (cond
-                  [(and report (not (hash-ref report 'ok #f))) #f]
-                  [(and report (webview-closed? popup)) #t]
+                  [(and report (not (hash-ref report 'ok #f)))
+                   (checkpoint "planning popup ~a: failed report ~v" mode report)
+                   #f]
+                  [(and report (webview-closed? popup))
+                   (checkpoint "planning popup ~a: report passed and window closed" mode)
+                   #t]
                   [(>= (current-inexact-milliseconds) deadline)
+                   (checkpoint "planning popup ~a: timeout, report=~v" mode report)
                    (unless (webview-closed? popup) (webview-close popup))
                    #f]
                   [else (sleep 0.25) (loop)])))))
+     (checkpoint "popup-ui: begin")
      (define popup-ui-ok?
        (and visible-copies-ok?
             (let ()
@@ -551,6 +573,7 @@
                      (and path (file-exists? path)))))))
      ;; Verify unbound startup through actual document navigation. The
      ;; verifier owns this temporary home; never edit a user's config.
+     (checkpoint "startup-ui: begin")
      (define startup-ui-ok?
        (and visible-copies-ok?
             (let ()
@@ -694,9 +717,12 @@
                  (cons 'planning-startup-recovery-ui startup-ui-ok?)
                  (cons 'planning-popup-ui popup-ui-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
+     (checkpoint "close main window")
      (webview-close wv))))
 
+(checkpoint "stop application")
 (stop)
+(checkpoint "teardown host")
 (host-teardown!)
 (for ([verdict (in-list verdicts)])
   (printf "[verify] ~a = ~a\n" (car verdict) (cdr verdict)))

@@ -298,3 +298,7 @@ Starting #186 3ec868e12acddbb4ec08ae33f5344f1b15e2cef1, central policy b37c5815a
 ### Shared preferences draft implementation
 
 Prototype checkpoint 493019914f0cdd5895cd110a01d9f84e0704721e precedes implementation. Reuse validated language/theme config calls and existing modal tokens; initialize before rendering, immediate appearance, language next boot, Settings reachable before selection. Native WebView journey changes and restores both preferences, verifies persistence and task snapshot unchanged. No new database config keys, no implicit reload, no shortcut/autostart/update/default-project parity claim. Production routing and manual visual qualification remain pending; runtime evidence for this head pending.
+
+### Linux native verification follow-up
+
+Starting #186 9152f1247b2162853a6216d36e7f406731dc4e02, central revision b37c5815ab8a2334ff14925a1b99b1d541c34fed. CI 47745020411 green; acceptance 47745020369 passed Windows and both macOS, Linux job 146384744550 aborted in Racket atomic mode without a flushed stage marker. Remove the immediate second navigation of newly created planning capture windows: the gated verifier opens the final URL directly and receives the returned native handle. Flush phase checkpoints before native transitions and preserve all original acceptance assertions. Do not treat this as a proven root cause or a pass. No platform skip/retry or dependency update. New full acceptance required; manual visual gate remains unverified.
