@@ -219,7 +219,10 @@ are semantic contracts, not fixed field-order V5 golden output.
 - `taskly planning recover BACKUP.sqlite --db NEW.sqlite`: standalone V6
   snapshot, non-overwriting recovery.
 - `taskly planning export NEW.sqlite --db CURRENT.sqlite`: verified
-  standalone snapshot of the explicit V6 database.
+  standalone snapshot of the explicit V6 database. The source is opened
+  read-only and validated; export cannot migrate an incomplete checkpoint,
+  overwrite an existing file (including the source), or bypass journal
+  preflight. The source bytes are preserved.
   The four file operations return `{"status":"prepared"}` (export:
   `{"status":"exported"}`). They do not select a database.
 - `taskly planning METHOD 'JSON_OBJECT' --db CURRENT.sqlite`: one shared

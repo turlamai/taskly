@@ -72,9 +72,16 @@
      (reject 4 (selected "snapshot" query))
      (check-equal? (file->string journal) "occupied")
      (delete-file journal)
+     ;; Simulate a previously selected file being moved/deleted. The host
+     ;; metadata writer expects an existing target, not a nonexistent file.
+     (check-equal? (ok (explicit "init" #f missing)) (hasheq 'status "prepared"))
      (write-planning-selection! metadata missing)
+     (define missing-selection (file->bytes metadata))
+     (delete-file missing)
+     (reject 4 (selected "snapshot" query))
      (reject 4 (selected "create" (capture "No replacement")))
      (check-false (file-exists? missing))
+     (check-equal? (file->bytes metadata) missing-selection)
      (close-taskly-db (create-taskly-db legacy))
      (define legacy-before (file->bytes legacy))
      (write-planning-selection! metadata legacy)

@@ -116,7 +116,8 @@
     [(equal? method "export")
      (define target (one-arg args "Export requires a new destination path."))
      (file-op (lambda ()
-                (with-planning path (lambda (s) (planning-export-snapshot! s target))))
+                (with-planning path (lambda (s) (planning-export-snapshot! s target))
+                               #:read-only? #t))
               "exported")]
     [(member method methods)
      (define args-json (payload (one-arg args "Planning method requires one JSON object.")))
