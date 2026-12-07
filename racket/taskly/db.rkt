@@ -14,6 +14,7 @@
          open-taskly-db
          close-taskly-db
          create-taskly-db
+         initialize-empty-taskly-schema!
          taskly-database-file?
          migrate-database-file!
          db-restore-backup!
@@ -96,6 +97,14 @@
   (with-handlers ([exn:fail? void])
     (ensure-column! conn "lists" "icon" "TEXT")
     (ensure-column! conn "lists" "color" "INTEGER")))
+
+;; Host-neutral fresh schema initialization on a caller-owned empty
+;; connection. Never use this to adopt an existing file or database.
+(define (initialize-empty-taskly-schema! conn)
+  (unless (and (= 0 (query-value conn "PRAGMA user_version"))
+               (null? (query-rows conn "SELECT name FROM sqlite_master")))
+    (raise-taskly 'validation 2 "Expected an empty database for initialization."))
+  (migrate! conn))
 
 (define (open-taskly-db path)
   (with-handlers ([exn:fail?

@@ -2,8 +2,10 @@
 ;; Trusted local snapshot boundary. Neither paths nor SQL are accepted
 ;; from the planning wire dispatcher.
 (require db racket/file racket/path
-         "planning-backup.rkt" "planning-store.rkt" "errors.rkt")
-(provide candidate-write-snapshot! recover-planning-snapshot! prepare-v6-copy!)
+         "planning-backup.rkt" "planning-store.rkt" "errors.rkt"
+         (only-in "db.rkt" initialize-empty-taskly-schema!))
+(provide candidate-write-snapshot! recover-planning-snapshot! prepare-v6-copy!
+         prepare-empty-v6!)
 
 (define (fail message) (raise-taskly 'database 4 message))
 (define (occupied? path)
@@ -51,6 +53,26 @@
      (rename-file-or-directory staged dest #f)
      dest)
    (lambda () (delete-directory/files stage))))
+
+;; First-run creation is separate from legacy import and activation.
+;; The private staged connection uses the same base schema as V5,
+;; without enabling WAL or creating any user-visible legacy database.
+(define (prepare-empty-v6! target)
+  (publish-staged! target
+    (lambda (staged)
+      (define conn (sqlite3-connect #:database staged #:mode 'create))
+      (dynamic-wind
+       void
+       (lambda ()
+         (query-exec conn "PRAGMA foreign_keys=ON")
+         (initialize-empty-taskly-schema! conn)
+         (migrate-planning-candidate! conn)
+         ;; A fresh planning workspace starts with Inbox, not a mandatory
+         ;; project. This removes only the private initializer's empty
+         ;; default list; existing legacy lists are never affected.
+         (query-exec conn "DELETE FROM lists")
+         (verify! conn))
+       (lambda () (disconnect conn))))))
 
 (define (candidate-write-snapshot! conn target)
   (unless (= 6 (query-value conn "PRAGMA user_version"))

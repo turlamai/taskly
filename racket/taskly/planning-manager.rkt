@@ -6,7 +6,7 @@
 (provide make-planning-manager planning-manager-state
          planning-manager-activate! planning-manager-restore! planning-manager-close! planning-manager-dispatch!
          planning-manager-export-snapshot! planning-manager-prepare-copy!
-         planning-manager-select!
+         planning-manager-select! planning-manager-prepare-new!
          (struct-out planning-selection))
 
 (struct planning-selection (path generation) #:transparent)
@@ -120,3 +120,12 @@
         [(recover) (recover-planning-snapshot! source target)]
         [(upgrade) (prepare-v6-copy! source target)]
         [else (fail "Unknown planning copy operation.")]))))
+
+;; Trusted host-only first-run preparation. Recheck after a native save
+;; picker; generation 0 is valid before the first active database.
+;; Preparation never writes selection metadata or binds the new file.
+(define (planning-manager-prepare-new! m generation target)
+  (locked m
+    (lambda ()
+      (check-generation! m generation)
+      (prepare-empty-v6! target))))
