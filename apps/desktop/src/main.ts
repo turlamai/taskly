@@ -868,6 +868,10 @@ async function main(): Promise<void> {
     await bootPlanning();
     return;
   }
+  if(window.location.hash==='#planning-capture'){
+    await bootCapture(true);
+    return;
+  }
   // The hotkey popup is the same page on a second window (#capture).
   if (window.location.hash === '#capture') {
     await bootCapture();

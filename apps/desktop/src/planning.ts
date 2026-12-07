@@ -1,5 +1,5 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { createPlanningCandidate, planningCandidateStatus, planningSelection, type PlanningStartupMode, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { onEngineChanged, createPlanningCandidate, planningCandidateStatus, planningSelection, type PlanningStartupMode, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
 import { createDatabaseDialog } from './planning-database';
 
@@ -239,5 +239,15 @@ export async function bootPlanning():Promise<void>{
     const { runDatabaseE2E }=await import('./planning-e2e');
     void runDatabaseE2E(day(),api,boundGeneration,dbMode);
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open&&!database.element.open)void run(refresh);});
+  let externalChange=false;
+  const refreshExternal=()=>{
+    if(!externalChange||document.hidden||busy||detail.open||review.open||projectDialog.open||database.element.open)return;
+    externalChange=false;
+    void run(refresh);
+  };
+  onEngineChanged(()=>{externalChange=true;refreshExternal();});
+  window.addEventListener('focus',()=>{externalChange=true;refreshExternal();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){externalChange=true;refreshExternal();}});
+  for(const modal of [detail,review,projectDialog,database.element])modal.addEventListener('close',refreshExternal);
+  shell.addEventListener('pointerup',refreshExternal);
 }

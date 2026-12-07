@@ -500,6 +500,55 @@
                                                                                 'view "all" 'project 'null))))])
                      (and (hash? next) (> (hash-ref next 'generation -1) generation)
                           (hash? old) (hash-has-key? old 'error)))))))
+     ;; Open the actual second native window, not a simulated popup in
+     ;; the main DOM. Its route remains explicitly candidate-only.
+     (define (planning-popup-phase mode)
+       (host-open-capture! #:planning? #t)
+       (define popup (host-capture-window))
+       (and popup
+            (let ()
+              (webview-navigate popup (string-append url "?planning-capture-e2e=" mode "#planning-capture"))
+              (define id (string-append "planning-popup-" mode))
+              (define deadline (+ (current-inexact-milliseconds) 30000))
+              (let loop ()
+                (define state (post-json url "api/host/e2e" (hasheq)))
+                (define reports (and (hash? state) (hash-ref state 'reports '())))
+                (define report (and (list? reports)
+                                    (for/first ([r (in-list reports)]
+                                                #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
+                (cond
+                  [(and report (not (hash-ref report 'ok #f))) #f]
+                  [(and report (webview-closed? popup)) #t]
+                  [(>= (current-inexact-milliseconds) deadline)
+                   (unless (webview-closed? popup) (webview-close popup))
+                   #f]
+                  [else (sleep 0.25) (loop)])))))
+     (define popup-ui-ok?
+       (and visible-copies-ok?
+            (let ()
+              (define binding (post-json url "api/host/planning_candidate" (hasheq 'method "status" 'args (hasheq))))
+              (define generation (and (hash? binding) (hash-ref binding 'generation #f)))
+              (define (snapshot)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method "snapshot" 'args (hasheq 'generation generation
+                             'payload (hasheq 'day "2026-12-03" 'view "all" 'project 'null)))))
+              (and (exact-positive-integer? generation)
+                   (planning-popup-phase "commit")
+                   (let ([after (snapshot)])
+                     (and (hash? after)
+                          (= 2 (length (hash-ref after 'tasks '())))
+                          (= 1 (length (filter (lambda (t)
+                                 (and (equal? (hash-ref t 'title #f) "Planning popup capture")
+                                      (eq? (hash-ref t 'project #f) 'null)
+                                      (equal? (hash-ref (hash-ref t 'plan (hasheq)) 'schedule #f) "inbox")))
+                               (hash-ref after 'tasks '()))))))
+                   (begin (close-planning-candidate!) (planning-popup-phase "unbound"))
+                   ;; A saved path still exists, but popup must not restore it.
+                   (let ([state (post-json url "api/host/planning_candidate"
+                                          (hasheq 'method "selection-status" 'args (hasheq)))])
+                     (and (hash? state) (eq? #f (hash-ref state 'selected #t))))
+                   (let ([path (read-planning-selection candidate-selection)])
+                     (and path (file-exists? path)))))))
      ;; Verify unbound startup through actual document navigation. The
      ;; verifier owns this temporary home; never edit a user's config.
      (define startup-ui-ok?
@@ -642,6 +691,7 @@
                  (cons 'planning-native-new new-ok?)
                  (cons 'planning-visible-copy-and-rebind visible-copies-ok?)
                  (cons 'planning-startup-recovery-ui startup-ui-ok?)
+                 (cons 'planning-popup-ui popup-ui-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 

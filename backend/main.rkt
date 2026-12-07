@@ -459,13 +459,15 @@
 
 ;; The global-hotkey quick-capture popup: a second, small web window on
 ;; the same page (#capture route), same backend, same engine.
-(define (host-open-capture!)
+(define (host-open-capture! #:planning? [planning? #f])
+  ;; The normal OS hotkey still opens the released V5 popup.
+  (when planning? (require-e2e!))
   (with-host-app
    (lambda ()
      (define wv (unbox capture-wv))
      (if (and wv (not (webview-closed? wv)))
          (webview-focus! wv)
-         (let ([w (open-app-window (string-append (unbox base-url) "#capture")
+         (let ([w (open-app-window (string-append (unbox base-url) (if planning? "#planning-capture" "#capture"))
                                    #:title "Taskly Quick Add"
                                    #:width 620
                                    #:height 150

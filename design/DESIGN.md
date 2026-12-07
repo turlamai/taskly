@@ -286,3 +286,7 @@ Prototype checkpoint 68927c1610fac057a64594db81639810087dbdc4 precedes implement
 ### Candidate quick-capture compatibility checkpoint
 
 Starting #186 13940fe5194175b86bdbb7fdc46be647480309fd; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed; declared #169. Reuse existing capture window and CSS without new visual elements; behavioral checkpoint in PRODUCT-SPEC before wiring. Explicit candidate route only, literal Inbox title, no implicit opening or V5 fallback; real-window commit and unbound tests planned. Family visual standard remains unverified.
+
+### Candidate quick-capture draft integration
+
+Spec checkpoint c1af277c1e894962d29a634dbfd4eb850e003399 precedes implementation. Explicit gated host popup, same existing capture layout; bind only already-selected generation and create literal Inbox task. Pending/committed guard prevents duplicate submission; no fallback to V5 or automatic restore. The main candidate listens for existing changed events and defers refresh while a modal or operation is active. Native second-window verifier checks commit exactly once and unbound refusal despite saved metadata. Production hotkey remains V5. Settings, full V5 capture parser parity, native/manual visual review and runtime checks for this head remain pending.

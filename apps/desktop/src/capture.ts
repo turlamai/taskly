@@ -8,7 +8,7 @@ import { t, setLang, resolveLang } from './i18n';
 import * as store from './store';
 import { initTheme, applyTheme } from './theme';
 
-export async function bootCapture(): Promise<void> {
+export async function bootCapture(planning = false): Promise<void> {
   document.body.classList.add('capture-mode');
   document.body.innerHTML =
     '<div class="window capture-window"><div class="capture">' +
@@ -31,13 +31,22 @@ export async function bootCapture(): Promise<void> {
   // The popup never opens or creates a database: it only writes when the
   // engine already has one open (the main window owns the lifecycle).
   let open = false;
+  let candidate: rpc.PlanningCandidateClient | undefined;
   try {
-    await rpc.loadSnapshot('all', null, true);
-    open = true;
+    if(planning){
+      const selected=await rpc.planningSelection.status();
+      if(selected.available&&selected.selected){
+        candidate=rpc.createPlanningCandidate(selected.generation);
+        open=true;
+      }
+    }else{
+      await rpc.loadSnapshot('all', null, true);
+      open = true;
+    }
   } catch {
     open = false;
   }
-  store.setDbOpen(open);
+  store.setDbOpen(!planning&&open);
   if (!open) {
     input.disabled = true;
     hint.textContent = t('captureNoDb');
@@ -46,6 +55,7 @@ export async function bootCapture(): Promise<void> {
   // Page-load signal for the real-window verifier (no eval on webviews).
   document.title = 'Taskly Capture Ready';
 
+  let pending=false,committed=false;
   const fail = (e: unknown): void => {
     err.hidden = false;
     err.textContent = t('detailSaveFailed', e instanceof Error ? e.message : String(e));
@@ -54,22 +64,50 @@ export async function bootCapture(): Promise<void> {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      void store.host.captureDone();
+      if(!pending)void store.host.captureDone();
       return;
     }
-    if (e.key !== 'Enter' || e.isComposing || !open) return;
+    if (e.key !== 'Enter' || e.isComposing || !open || pending || committed) return;
     e.preventDefault();
     const raw = input.value;
+    if(planning&&!raw.trim())return;
     err.hidden = true;
+    pending=true;input.disabled=true;
     void (async () => {
       try {
-        const created = await store.quickAdd(raw);
-        void created;
+        if(planning){
+          if(!candidate)throw new Error('No planning database is open.');
+          await candidate.create(raw.trim(),{schedule:'inbox',start:null,deadline:null,recurrence:'none',anchor:null},null);
+          committed=true;
+        }else{
+          const created = await store.quickAdd(raw);
+          void created;
+        }
         input.value = '';
         await store.host.captureDone();
       } catch (e2) {
         fail(e2);
+      } finally {
+        pending=false;input.disabled=!open||committed;
+        if(!input.disabled)input.focus();
       }
     })();
   });
+  if(planning){
+    const mode=new URLSearchParams(location.search).get('planning-capture-e2e');
+    if(mode==='commit'||mode==='unbound'){
+      try{
+        await store.host.e2e();
+        const ok=mode==='commit'?!input.disabled:input.disabled;
+        await store.host.e2eReport('planning-popup-'+mode,ok,ok?'capture binding verified':'unexpected capture availability');
+        if(ok&&mode==='commit'){
+          input.value='Planning popup capture';
+          input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+          input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        }else if(ok){
+          await store.host.captureDone();
+        }
+      }catch{/* No automation outside the gated verifier. */}
+    }
+  }
 }
