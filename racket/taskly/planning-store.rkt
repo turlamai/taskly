@@ -7,6 +7,7 @@
          candidate-review (struct-out planning-review)
          candidate-create-task! candidate-delete-task! candidate-move-task!
          candidate-create-project! candidate-update-project! candidate-delete-project!
+         candidate-delete-project-with-tasks!
          candidate-projects (struct-out planning-project))
 
 (define (fail message) (raise-taskly 'database 4 message))
@@ -253,8 +254,13 @@
   (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
   (when area-id
     (query-exec conn "INSERT INTO project_areas(project_id,area_id) VALUES(?,?)" id area-id)))
-(define (candidate-create-project! conn name #:area [area #f])
+(define (candidate-create-project! conn name #:area [area #f]
+                                   #:icon [icon default-list-icon]
+                                   #:color [color default-list-color])
   (define clean (validate-list-name! name))
+  (unless (and (string? icon) (exact-integer? color)
+               (<= -2147483648 color 2147483647))
+    (raise-taskly 'validation 2 "Expected a project icon and signed ARGB color."))
   (call-with-transaction
    conn
    (lambda ()
@@ -262,7 +268,7 @@
      (define aid (area-id! conn area))
      (check-project-name conn clean aid 0)
      (query-exec conn "INSERT INTO lists(name,icon,color,created_at) VALUES(?,?,?,?)"
-                 clean default-list-icon default-list-color (local-timestamp))
+                 clean icon color (local-timestamp))
      (define id (query-value conn "SELECT last_insert_rowid()"))
      (assign-area! conn id aid)
      id)))
@@ -288,3 +294,24 @@
      (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
      (query-exec conn "DELETE FROM lists WHERE id=?" id)
      (void))))
+
+;; The explicit legacy rmlist command historically deletes the list AND
+;; its tasks. Keep this separate from ordinary project deletion, which
+;; detaches tasks. No wire action exposes this destructive variant.
+(define (candidate-delete-project-with-tasks! conn id)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (cond
+       [(not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" id)) #f]
+       [else
+        (unless (= 1 (query-value conn "PRAGMA foreign_keys"))
+          (fail "Cascade deletion requires enabled foreign keys."))
+        ;; Foreign keys cascade to planning rows, focus and manual order;
+        ;; successor_id deliberately has no foreign key: surviving
+        ;; predecessors retain historical tombstones.
+        (query-exec conn "DELETE FROM tasks WHERE list_id=?" id)
+        (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
+        (query-exec conn "DELETE FROM lists WHERE id=?" id)
+        #t]))))

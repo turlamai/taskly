@@ -1,14 +1,14 @@
 #lang racket/base
 ;; Candidate-only application boundary. No Glaze/Rivet dependencies.
 ;; The session owns the connection and serializes every request.
-(require db json racket/file racket/path racket/list racket/vector
+(require db json racket/file racket/path racket/list racket/vector racket/match
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
          "planning-snapshot-file.rkt"
          "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string
-         (only-in "db.rkt" taskly-db db-task-by-id))
+         (only-in "db.rkt" taskly-db db-task-by-id db-list-by-id))
 (provide open-planning-session close-planning-session!
          planning-export-snapshot!
-         planning-legacy-transition! planning-legacy-edit!
+         planning-legacy-transition! planning-legacy-edit! planning-legacy-project!
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
          (struct-out planning-detail) planning-task-detail planning-search planning-reminders! planning-reminder-ack!)
@@ -111,6 +111,25 @@
                                     #:project project #:notes (task-item-notes draft)
                                     #:due-time (task-item-due-time draft))))
       (db-task-by-id projection result-id))))
+
+;; Trusted offline CLI project aliases. The GUI's ordinary project
+;; deletion retains its non-destructive detach semantics.
+(define (planning-legacy-project! s command . args)
+  (with-session s
+    (lambda (conn)
+      (case command
+        [(create)
+         (match-define (list name icon color) args)
+         (define id (candidate-create-project! conn name #:icon icon #:color color))
+         (db-list-by-id (taskly-db conn #f) id)]
+        [(delete)
+         (match-define (list id) args)
+         (unless (and (exact-integer? id) (<= 1 id 9007199254740991))
+           (fail "Expected positive JS-safe integer ID."))
+         (define deleted? (candidate-delete-project-with-tasks! conn id))
+         (when deleted? (set-session-undo! s #f))
+         deleted?]
+        [else (fail "Unknown legacy project action.")]))))
 
 (define (close-planning-session! s)
   (call-with-semaphore (session-lock s)

@@ -510,7 +510,9 @@
     (db-add-list! db name
                   (or (flag flags 'icon) default-list-icon)
                   (or color default-list-color)))
-  (define l (db-list-by-id db new-id))
+  (emit-project (db-list-by-id db new-id) flags))
+
+(define (emit-project l flags)
   (cond
     [(flag flags 'json)
      (if (flag flags 'quiet)
@@ -523,13 +525,35 @@
 (define (cmd-rmlist db a)
   (define flags (cli-args-flags a))
   (define id (parse-id (cli-args-positionals a) "rmlist"))
-  (define deleted? (db-delete-list! db id))
+  (emit-project-removal (db-delete-list! db id) flags id))
+
+(define (emit-project-removal deleted? flags id)
   (if (flag flags 'json)
       (emit-json (ok-json id "deleted" deleted?))
       (if deleted?
           (displayln (format "Deleted list ~a (and its tasks)" id))
           (displayln (format "List ~a did not exist" id))))
   0)
+
+;; Normalize an unsigned ARGB input for V6's signed 32-bit storage.
+;; Keep the existing V5 parse/output behavior untouched.
+(define (v6-project-color raw)
+  (define c (if raw (parse-color raw) default-list-color))
+  (unless (and (exact-integer? c) (<= -2147483648 c 4294967295))
+    (raise-taskly 'validation 2 "Expected a 32-bit ARGB color."))
+  (if (> c 2147483647) (- c 4294967296) c))
+
+(define (cmd-v6-mklist a)
+  (define flags (cli-args-flags a))
+  (define name (validate-list-name! (join-positionals (cli-args-positionals a))))
+  (emit-project (offline-v6-project! (flag flags 'db) 'create name
+                                    (or (flag flags 'icon) default-list-icon)
+                                    (v6-project-color (flag flags 'color))) flags))
+
+(define (cmd-v6-rmlist a)
+  (define flags (cli-args-flags a))
+  (define id (parse-id (cli-args-positionals a) "rmlist"))
+  (emit-project-removal (offline-v6-project! (flag flags 'db) 'delete id) flags id))
 
 ;; install-cli: a shell wrapper at ~/.local/bin/taskly. Under development the
 ;; CLI runs through the racket interpreter, so the wrapper execs the running
@@ -713,9 +737,13 @@
     [(equal? sub "search")
      (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-search db a)))]
     [(equal? sub "mklist")
-     (cmd-mklist (open-cli-database flags) a)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (cmd-v6-mklist a)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-mklist db a))))]
     [(equal? sub "rmlist")
-     (cmd-rmlist (open-cli-database flags) a)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (cmd-v6-rmlist a)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-rmlist db a))))]
     [(equal? sub "planning")
      (run-planning-cli (cli-args-positionals a) flags)]
     [(equal? sub "version") (cmd-version a)]
