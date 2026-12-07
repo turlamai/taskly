@@ -357,3 +357,22 @@ opens a V5 database or creates a new one. The production host still needs
 to choose exactly one route owner and coordinate the legacy service before
 enabling this path. The existing development carrier and production startup
 remain unchanged.
+
+### Exclusive business worker candidate
+
+A trusted host may explicitly construct the existing persistent business
+worker with database-owner planning instead of its default legacy owner.
+This development-only constructor requires TASKLY_E2E=1, an absolute
+persistent selection path, no explicit candidate database override, and
+an absolute private local lease root. It freezes selection and lease
+configuration before accepting requests, retires the V5 service and fixes
+ownership for the worker lifetime. A legacy database RPC is denied by
+default in planning mode; only the shared parser, preference, version and
+desktop-update RPCs remain allowed. The existing planning route accepts
+startup-activate with an empty object only on this exclusive worker and
+returns the path-free validated startup mode and generation. Missing,
+invalid or busy selections never reopen V5. The default desktop entry
+point still constructs the legacy worker; environment configuration alone
+cannot switch it. Existing development candidate testing stays available
+on the legacy worker but cannot invoke the exclusive startup method.
+No schema or production default changes are made by this candidate.

@@ -8,6 +8,8 @@
          racket/file
          racket/match
          racket/runtime-path
+         racket/path
+         (only-in "../racket/taskly/planning-lease.rkt" configured-planning-lease-root)
          racket/string
          racket/async-channel
          (prefix-in dto: "../racket/taskly/dto.rkt")
@@ -160,11 +162,31 @@
 (define requests (make-async-channel))
 (define worker-lock (make-semaphore 1))
 (define worker (box #f))
-(define (start-business-worker!)
+(define worker-owner (box #f))
+;; A trusted host chooses this once, before the request loop starts.
+;; The existing default is unchanged. Environment variables alone never
+;; select the exclusive worker; it is still a development candidate.
+(define (start-business-worker! #:database-owner [owner 'legacy])
+  (unless (memq owner '(legacy planning))
+    (error 'taskly "Unknown database owner."))
   (call-with-semaphore
    worker-lock
    (lambda ()
+     (when (and (unbox worker) (not (eq? owner (unbox worker-owner))))
+       (error 'taskly "Database owner cannot change within a worker lifetime."))
      (unless (unbox worker)
+       (when (eq? owner 'planning)
+         (define file (getenv "TASKLY_PLANNING_SELECTION"))
+         (unless (and (equal? (getenv "TASKLY_E2E") "1")
+                      (member (getenv "TASKLY_PLANNING_CANDIDATE") '(#f ""))
+                      file (path-string? file) (complete-path? file)
+                      (configured-planning-lease-root))
+           (error 'taskly "Exclusive planning requires trusted selection and lease configuration."))
+         ;; Freeze candidate configuration without opening or creating a
+         ;; database. Retire any old engine service before worker admission.
+         (candidate-dispatch! candidate "selection-status" (hasheq))
+         (engine:close_database))
+       (set-box! worker-owner owner)
        (set-box! worker
          (thread
           (lambda ()
@@ -215,6 +237,12 @@
    "start_download" engine:start_download
    "update_state" engine:update_state
    "app_info" engine:app_info))
+;; Default deny any legacy RPC in exclusive mode unless it is known
+;; not to read or mutate a task database. New RPCs require an explicit
+;; ownership decision, not an implicit legacy fallback.
+(define shared-rpcs
+  '("parse_due" "parse_quick_add" "get_settings" "set_setting" "get_setting"
+    "check_updates" "start_download" "update_state" "app_info"))
 (define (rpc/json name args)
   (define spec (rpc-spec name))
   (define arguments
@@ -227,6 +255,9 @@
                       (lambda (e)
                         (raise (exn:fail:glaze:bad-param
                                 (exn-message e) (current-continuation-marks))))])
+       (when (and (eq? (unbox worker-owner) 'planning)
+                  (not (member name shared-rpcs)))
+         (error 'taskly "Legacy database RPC unavailable in exclusive planning mode."))
        (dto->json (apply (hash-ref handlers name) arguments)
                    (hash-ref spec 'result))))))
 
@@ -239,6 +270,9 @@
      (with-handlers ([exn:fail? (lambda (e)
                                  (raise (exn:fail:glaze:bad-param
                                          (exn-message e) (current-continuation-marks))))])
+       (when (and (equal? method "startup-activate")
+                  (not (eq? (unbox worker-owner) 'planning)))
+         (error 'planning "Validated startup requires an exclusive planning worker."))
        (candidate-dispatch! candidate method args)))))
 (define (close-planning-candidate!)
   (when (unbox worker)

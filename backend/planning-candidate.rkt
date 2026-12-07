@@ -35,6 +35,14 @@
   (define root (and enabled? (configured-planning-lease-root)))
   (when enabled? (check-configuration! c file root))
   (cond
+    [(equal? method "startup-activate")
+     (unless (and (hash? args) (zero? (hash-count args)))
+       (error 'planning "Startup activation takes no arguments."))
+     (unless (and gate? file (not path))
+       (error 'planning "Validated startup requires persistent selection."))
+     (define s (planning-manager-startup! (ensure-manager! c file root)))
+     (hasheq 'mode (symbol->string (planning-startup-outcome-mode s))
+             'generation (planning-startup-outcome-generation s))]
     [(equal? method "startup-status")
      (unless (and (hash? args) (zero? (hash-count args)))
        (error 'planning "Startup status takes no arguments."))
