@@ -4,7 +4,7 @@
 (require racket/path "../racket/taskly/planning-manager.rkt")
 (provide make-planning-candidate candidate-dispatch! candidate-close!
          candidate-export-snapshot! candidate-prepare-copy!
-         candidate-select! candidate-copy-check!)
+         candidate-select! candidate-copy-check! candidate-prepare-new!)
 (struct candidate (manager selection-file) #:mutable)
 (define (make-planning-candidate) (candidate #f #f))
 (define (env-path name)
@@ -112,3 +112,11 @@
   #t)
 (define (candidate-prepare-copy! c generation kind source target)
   (planning-manager-prepare-copy! (copy-manager c) generation kind source target))
+
+;; A new file is prepared under the persistent-selection manager only.
+;; The pre-dialog check and final publication share the same generation.
+(define (candidate-prepare-new! c generation [target #f])
+  (define m (selection-manager c))
+  (if target
+      (planning-manager-prepare-new! m generation target)
+      (begin (planning-manager-select! m generation) #t)))

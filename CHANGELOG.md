@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 development host: native new-database preparation, with
+  cancellation and no automatic selection.
 - V6 planning core: verified empty database preparation without a legacy
   source or mandatory project; activation remains explicit.
 - V6 development Glaze host: explicit native database selection and

@@ -40,6 +40,7 @@ const managementCall = <T>(method: string, observed: number): Promise<T> =>
   apiPost<T>('api/host/planning_candidate', { method, args: { generation: observed, payload: {} } });
 export const planningSelection = {
   status: () => apiPost<SelectionStatus>('api/host/planning_candidate', { method: 'selection-status', args: {} }),
+  prepareNew: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('prepare-new', observed),
   select: (observed: number) => managementCall<{ status: 'cancelled' } | { status: 'selected'; generation: number }>('select-database', observed),
   recoverCopy: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('recover-copy', observed),
   upgradeCopy: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('upgrade-copy', observed),

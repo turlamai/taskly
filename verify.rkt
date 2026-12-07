@@ -356,6 +356,52 @@
                    (> (hash-ref result 'generation -1) export-generation)
                    (hash? old) (hash-has-key? old 'error)
                    (equal? recovered (read-planning-selection candidate-selection))))))
+     ;; Native first-run preparation: retain the current selection,
+     ;; and prove cancellation, collision and stale payload guards.
+     (define new-ok?
+       (and selection-ok?
+            (let ()
+              (define fresh (build-path (current-taskly-home) "planning-fresh.sqlite"))
+              (define before (read-planning-selection candidate-selection))
+              (define state (post-json url "api/host/planning_candidate"
+                                       (hasheq 'method "selection-status" 'args (hasheq))))
+              (define generation (and (hash? state) (hash-ref state 'generation #f)))
+              (define (request gen payload)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method "prepare-new" 'args (hasheq 'generation gen 'payload payload))))
+              (define (error-result? v) (and (hash? v) (hash-has-key? v 'error)))
+              (define (unchanged?)
+                (and (equal? before (read-planning-selection candidate-selection))
+                     (equal? state (post-json url "api/host/planning_candidate"
+                                             (hasheq 'method "selection-status" 'args (hasheq))))))
+              (and (exact-positive-integer? generation)
+                   (error-result? (request (add1 generation) (hasheq)))
+                   (error-result? (request generation (hasheq 'path (path->string fresh))))
+                   (not (file-exists? fresh))
+                   (let ([staged (post-json url "api/host/e2e_fs"
+                                           (hasheq 'op "stage_pick_cancel" 'path "" 'data ""))])
+                     (and (hash? staged) (eq? #t (hash-ref staged 'exists #f))
+                          (let ([cancelled (request generation (hasheq))])
+                            (and (hash? cancelled) (equal? "cancelled" (hash-ref cancelled 'status #f))))))
+                   (not (file-exists? fresh))
+                   (unchanged?)
+                   (begin (stage-planning-pick! url fresh)
+                          (let ([prepared (request generation (hasheq))])
+                            (and (hash? prepared) (equal? "prepared" (hash-ref prepared 'status #f))
+                                 (file-exists? fresh))))
+                   (let ([conn (sqlite3-connect #:database fresh #:mode 'read-only)])
+                     (dynamic-wind void
+                       (lambda ()
+                         (and (= 6 (query-value conn "PRAGMA user_version"))
+                              (equal? '("ok") (query-list conn "PRAGMA integrity_check"))
+                              (= 0 (query-value conn "SELECT count(*) FROM lists"))
+                              (= 0 (query-value conn "SELECT count(*) FROM tasks"))))
+                       (lambda () (disconnect conn))))
+                   (let ([bytes (file->bytes fresh)])
+                     (stage-planning-pick! url fresh)
+                     (and (error-result? (request generation (hasheq)))
+                          (equal? bytes (file->bytes fresh))))
+                   (unchanged?)))))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -432,6 +478,7 @@
                  (cons 'planning-native-export export-ok?)
                  (cons 'planning-native-copy copy-ok?)
                  (cons 'planning-native-selection selection-ok?)
+                 (cons 'planning-native-new new-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 

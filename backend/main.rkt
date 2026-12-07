@@ -326,6 +326,7 @@
      [(equal? method "recover-copy") (host-planning-copy! 'recover args)]
      [(equal? method "upgrade-copy") (host-planning-copy! 'upgrade args)]
      [(equal? method "select-database") (host-planning-select! args)]
+     [(equal? method "prepare-new") (host-planning-new! args)]
      [else (planning-candidate/json method args)])]
 
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
@@ -604,6 +605,23 @@
         (hasheq 'status "selected" 'generation (hash-ref state 'generation)))
       (hasheq 'status "cancelled")))
 
+;; New databases are prepared, not implicitly selected.
+(define (host-planning-new! args)
+  (define generation (planning-file-generation args))
+  (planning-candidate-prepare-new! generation)
+  (define target
+    (or (consume-staged-pick!)
+        (save-file-dialog
+         #:title (if (equal? (config-language (read-config)) "zh")
+                     "创建新数据库" "Create new database")
+         #:default-name "taskly.sqlite"
+         #:filters '())))
+  (cond
+    [(not (path-string? target)) (hasheq 'status "cancelled")]
+    [else
+     (planning-candidate-prepare-new! generation target)
+     (hasheq 'status "prepared")]))
+
 (define (require-e2e!)
   (unless (e2e-enabled?) (bad-param "e2e harness disabled (set TASKLY_E2E=1)")))
 
@@ -626,6 +644,11 @@
      ;; Acceptance seam: the next native picker call returns this path
      ;; instead of opening an OS modal (headless runners cannot click one).
      (set-box! e2e-next-pick path)
+     (hasheq 'exists #t)]
+    [(string=? op "stage_pick_cancel")
+     ;; A non-path sentinel short-circuits the native modal exactly once.
+     ;; Only the gated test harness can stage it.
+     (set-box! e2e-next-pick 'cancelled)
      (hasheq 'exists #t)]
     [(string=? op "stage_pick_pair")
      ;; Two native selections, consumed once in order by the verifier.
