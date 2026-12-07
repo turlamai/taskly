@@ -266,3 +266,7 @@ Starting SHA b365b294c4a375dce1c7fc3a31ad3774eb809fae; central policy b37c5815ab
 ### Database management visible journey extension
 
 Starting #186 739945a1b8f3f536475667550d38dcac960d898b; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared on #169. Keep #184 unchanged while its corrected checks run. Extend the real WebView verifier after the existing carrier checks with independent restore/upgrade UI phases and explicit selection into an empty upgraded database. Verify source bytes, SQLite integrity, unchanged persisted selection during copy, fresh generation and discarded task DOM/draft after selection. Same-URL selection now calls location.reload explicitly rather than depending on hash navigation. All picker paths staged by the gated host verifier; no page-provided paths or production activation. This is test and lifecycle hardening, not a new visual design. No local execution evidence and family visual review remains unverified. #186 remains draft.
+
+### First-run creation prototype checkpoint
+
+Starting #186 4fd83a00a82a9fcdedb89e0a43237fa0d451e0dd; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared on #169. Add Create new database beside Open in the existing database dialog, including unbound startup, cancellation and explicit selection after preparation; reuse existing tokens and fixture-only interaction. No new layout or visual approval. Family visual standard remains unverified; implementation remains draft, not production activation.

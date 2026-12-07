@@ -62,6 +62,7 @@ $('reset').addEventListener('click',()=>{if(!confirm('重置原型演示数据�
 
 /* Database lifecycle design fixture. No filesystem or native dialogs. */
 const databaseActions={
+  new:['创建新数据库','原生保存对话框 → 验证并生成空 V6 数据库。不会覆盖文件或自动切换，打开后可直接使用收件箱。'],
   select:['打开已有 V6 数据库','原生文件选择 → 验证 V6 → 记录选择并打开。失败时保留当前状态。'],
   export:['导出完整数据库备份','原生保存对话框 → 验证完整 SQLite 备份。已有文件不会被覆盖。'],
   recover:['从备份恢复为新数据库','选择独立备份 → 选择新目标 → 验证并保存。原备份与当前数据库保持不变。'],
@@ -73,7 +74,7 @@ function renderDatabaseFixture(){
   $('dbExport').disabled=!selected;
   $('databaseGate').hidden=selected;
   $('databaseGateTitle').textContent=databaseFixture==='missing'?'找不到上次的数据库':'尚未选择数据库';
-  $('databaseGateText').textContent=databaseFixture==='missing'?'原文件可能已移动。请打开有效数据库，或从备份恢复新副本；不会自动创建替代数据库。':'打开已有 V6 数据库，或从备份恢复、升级旧数据库副本。';
+  $('databaseGateText').textContent=databaseFixture==='missing'?'原文件可能已移动。请打开有效数据库，或从备份恢复新副本；不会自动创建替代数据库。':'创建新数据库、打开已有 V6 数据库，或从备份恢复、升级旧数据库副本。';
   for(const id of ['quickForm','daily','filter','tasks','empty','searchToggle','searchBox','editProject','summary','workspaceFoot']){
     const node=$(id);
     if(!selected)node.hidden=true;
@@ -101,7 +102,7 @@ $('databaseFixture').addEventListener('change',()=>{
   $('undo').hidden=true;status('');
   renderDatabaseFixture();
 });
-for(const [id,kind] of [['dbSelect','select'],['dbExport','export'],['dbRecover','recover'],['dbUpgrade','upgrade']]){
+for(const [id,kind] of [['dbSelect','select'],['dbNew','new'],['dbExport','export'],['dbRecover','recover'],['dbUpgrade','upgrade']]){
   $(id).addEventListener('click',()=>{
     databaseAction=kind;$('databaseOutcome').textContent='';
     $('databasePreviewTitle').textContent=databaseActions[kind][0];
@@ -127,6 +128,6 @@ $('dbComplete').addEventListener('click',()=>{
     $('detail').close();$('projectDialog').close();$('reviewDialog').close();
     status('');renderDatabaseFixture();
   }
-  $('databaseOutcome').textContent=action==='select'?'数据库已打开（模拟）。':action==='export'?'备份已导出（模拟）。':'新副本已准备（模拟）。请选择打开数据库，才会切换。';
+  $('databaseOutcome').textContent=action==='select'?'数据库已打开（模拟）。':action==='export'?'备份已导出（模拟）。':action==='new'?'新数据库已创建（模拟）。请选择打开数据库，才会切换。':'新副本已准备（模拟）。请选择打开数据库，才会切换。';
   $('dbSelect').focus();
 });
