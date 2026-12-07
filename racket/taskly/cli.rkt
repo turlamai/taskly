@@ -413,7 +413,9 @@
   (define id (parse-id (cli-args-positionals a) (if completed? "done" "undone")))
   (unless (db-set-completed! db id completed?)
     (raise-taskly 'not-found 3 (format "Task not found: ~a" id)))
-  (define t (db-task-by-id db id))
+  (emit-completion (db-task-by-id db id) flags id completed?))
+
+(define (emit-completion t flags id completed?)
   (cond
     [(and (flag flags 'json) (flag flags 'quiet))
      (emit-json (ok-json id "completed" (task-item-completed t)))]
@@ -427,13 +429,30 @@
 (define (cmd-rm db a)
   (define flags (cli-args-flags a))
   (define id (parse-id (cli-args-positionals a) "rm"))
-  (define deleted? (db-delete-task! db id))
+  (emit-removal (db-delete-task! db id) flags id))
+
+(define (emit-removal deleted? flags id)
   (if (flag flags 'json)
       (emit-json (ok-json id "deleted" deleted?))
       (if deleted?
           (displayln (format "Deleted task ~a" id))
           (displayln (format "Task ~a did not exist" id))))
   0)
+
+;; Only explicit, recognized V6 files use the new transition adapter.
+;; The established V5 parser and output format are shared unchanged.
+(define (cmd-v6-completion a completed?)
+  (define flags (cli-args-flags a))
+  (define id (parse-id (cli-args-positionals a) (if completed? "done" "undone")))
+  (define t (offline-v6-transition! (flag flags 'db)
+                                    (if completed? 'complete 'reopen) id
+                                    (and completed? (local-date-string))))
+  (emit-completion t flags id completed?))
+
+(define (cmd-v6-rm a)
+  (define flags (cli-args-flags a))
+  (define id (parse-id (cli-args-positionals a) "rm"))
+  (emit-removal (offline-v6-transition! (flag flags 'db) 'delete id) flags id))
 
 (define (cmd-search db a)
   (define flags (cli-args-flags a))
@@ -661,11 +680,17 @@
     [(equal? sub "update")
      (cmd-update (open-cli-database flags) a)]
     [(equal? sub "done")
-     (cmd-set-completed (open-cli-database flags) a #t)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (cmd-v6-completion a #t)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-set-completed db a #t))))]
     [(equal? sub "undone")
-     (cmd-set-completed (open-cli-database flags) a #f)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (cmd-v6-completion a #f)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-set-completed db a #f))))]
     [(equal? sub "rm")
-     (cmd-rm (open-cli-database flags) a)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (cmd-v6-rm a)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-rm db a))))]
     [(equal? sub "search")
      (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-search db a)))]
     [(equal? sub "mklist")

@@ -6,7 +6,8 @@
          "errors.rkt" "planning-session.rkt" "planning-wire.rkt"
          "planning-snapshot-file.rkt" "planning-backup.rkt"
          (only-in "db.rkt" taskly-db))
-(provide run-planning-cli explicit-v6-file? open-offline-v6-projection)
+(provide run-planning-cli explicit-v6-file? open-offline-v6-projection
+         offline-v6-transition!)
 
 (define methods
   '("snapshot" "search" "detail" "create" "save" "complete" "reopen"
@@ -74,6 +75,13 @@
     (with-handlers ([exn:fail? (lambda (e) (db-fail (exn-message e)))])
       (open-planning-session path)))
   (dynamic-wind void (lambda () (proc s)) (lambda () (close-planning-session! s))))
+(define (offline-v6-transition! raw command id [day #f])
+  (with-handlers ([exn:fail:taskly? raise]
+                  [exn:fail:sql? (lambda (e) (db-fail (exn-message e)))]
+                  [exn:fail? (lambda (e) (raise-taskly 'generic 1 (exn-message e)))])
+    (with-planning (path->complete-path raw)
+      (lambda (s) (planning-legacy-transition! s command id day)))))
+
 (define (file-op thunk status)
   (with-handlers ([exn:fail:taskly? raise]
                   [exn:fail? (lambda (e) (db-fail (exn-message e)))])

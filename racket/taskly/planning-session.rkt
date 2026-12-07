@@ -4,9 +4,11 @@
 (require db json racket/file racket/path racket/list racket/vector
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
          "planning-snapshot-file.rkt"
-         "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string)
+         "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string
+         (only-in "db.rkt" taskly-db db-task-by-id))
 (provide open-planning-session close-planning-session!
          planning-export-snapshot!
+         planning-legacy-transition!
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
          (struct-out planning-detail) planning-task-detail planning-search planning-reminders! planning-reminder-ack!)
@@ -43,6 +45,32 @@
 ;; command dispatcher. The lock serializes export with task mutations.
 (define (planning-export-snapshot! s target)
   (with-session s (lambda (conn) (candidate-write-snapshot! conn target))))
+;; Trusted offline CLI adapter only. Hold the session lock across the
+;; legacy existence check, shared transaction and stored task projection.
+;; The taskly-db wrapper is used ONLY for the existing read query, never
+;; for V5 writes or initialization.
+(define (planning-legacy-transition! s command id [day #f])
+  (unless (and (exact-integer? id) (<= 1 id 9007199254740991))
+    (fail "Expected positive JS-safe integer ID."))
+  (with-session s
+    (lambda (conn)
+      (define projection (taskly-db conn #f))
+      (case command
+        [(delete)
+         (define deleted? (candidate-delete-task! conn id))
+         (when deleted? (set-session-undo! s #f))
+         deleted?]
+        [(complete reopen)
+         (unless (db-task-by-id projection id)
+           (raise-taskly 'not-found 3 (format "Task not found: ~a" id)))
+         (case command
+           [(complete) (candidate-complete! conn id day)]
+           [(reopen)
+            (when (eq? (candidate-reopen! conn id) 'locked)
+              (fail "Recurring task history is locked after successor creation."))])
+         (db-task-by-id projection id)]
+        [else (fail "Unknown legacy planning transition.")]))))
+
 (define (close-planning-session! s)
   (call-with-semaphore (session-lock s)
     (lambda ()
