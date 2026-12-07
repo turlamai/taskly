@@ -221,3 +221,30 @@
       (check-equal? (state) (hasheq 'available #f))
       (check-exn exn:fail? (lambda () (candidate-prepare-new! adapter g))))
     (lambda () (candidate-close! adapter) (delete-directory/files dir))))
+
+;; Startup discovery is informational: no manager activation, path
+;; disclosure or fallback to the legacy file.
+(parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+  (define dir (make-temporary-file "taskly-startup-adapter-~a" 'directory))
+  (define metadata (build-path dir "selection.json"))
+  (define adapter (make-planning-candidate))
+  (dynamic-wind
+   void
+   (lambda ()
+     (putenv "TASKLY_PLANNING_CANDIDATE" "")
+     (putenv "TASKLY_PLANNING_SELECTION" (path->string metadata))
+     (putenv "TASKLY_E2E" "1")
+     (define (discover) (candidate-dispatch! adapter "startup-status" (hasheq)))
+     (define initial (candidate-dispatch! adapter "selection-status" (hasheq)))
+     (check-exn exn:fail? (lambda () (candidate-dispatch! adapter "startup-status" (hasheq 'path "injected"))))
+     ;; Malformed metadata must dominate any legacy configuration.
+     (call-with-output-file metadata (lambda (out) (display "invalid" out)))
+     (check-equal? (discover) (hasheq 'available #t 'mode "selection-invalid"))
+     (check-equal? (candidate-dispatch! adapter "selection-status" (hasheq)) initial)
+     (check-equal? (file->string metadata) "invalid")
+     (putenv "TASKLY_PLANNING_CANDIDATE" (path->string metadata))
+     (check-equal? (discover) (hasheq 'available #f))
+     (putenv "TASKLY_PLANNING_CANDIDATE" "")
+     (putenv "TASKLY_E2E" "0")
+     (check-equal? (discover) (hasheq 'available #f)))
+   (lambda () (candidate-close! adapter) (delete-directory/files dir))))
