@@ -290,3 +290,7 @@ Starting #186 13940fe5194175b86bdbb7fdc46be647480309fd; central policy b37c5815a
 ### Candidate quick-capture draft integration
 
 Spec checkpoint c1af277c1e894962d29a634dbfd4eb850e003399 precedes implementation. Explicit gated host popup, same existing capture layout; bind only already-selected generation and create literal Inbox task. Pending/committed guard prevents duplicate submission; no fallback to V5 or automatic restore. The main candidate listens for existing changed events and defers refresh while a modal or operation is active. Native second-window verifier checks commit exactly once and unbound refusal despite saved metadata. Production hotkey remains V5. Settings, full V5 capture parser parity, native/manual visual review and runtime checks for this head remain pending.
+
+### Shared preferences prototype checkpoint
+
+Starting #186 3ec868e12acddbb4ec08ae33f5344f1b15e2cef1, central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed, declared #169. Retain the existing Settings dialog and appearance selector, add language with next-boot semantics and a status message. Database management is disabled for blocked selection fixtures. No new visual tokens; family visual gate remains unverified. Prototype simulation does not claim actual persistence.
