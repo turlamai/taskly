@@ -196,3 +196,50 @@ respectively). After an intentional behavior change: fix the spec
 first, run `python3 shared/cli-golden/runner.py --binary <binary>
 --record`, review the diff against this spec, and commit the new
 goldens in the same change.
+
+
+## Explicit offline V6 planning namespace (development candidate)
+
+`taskly planning help` describes the independent JSON interface. These
+commands are **offline**: close the application and any other writer
+before using them. A missing journal is not proof that another process
+has closed its connection. Concurrent CLI/desktop access is not qualified.
+
+Every non-help operation requires an explicit `--db PATH`; there is no
+default database resolution or configuration mutation. On success stdout
+contains one JSON value and a newline (even without `--json`); failures
+use the existing CLI stderr error envelope and exit codes. JSON objects
+are semantic contracts, not fixed field-order V5 golden output.
+`--quiet` and other legacy flags are not accepted by this namespace.
+
+- `taskly planning init --db NEW.sqlite`: prepare verified empty V6.
+- `taskly planning upgrade OLD.sqlite --db NEW.sqlite`: closed V5 source,
+  non-destructive copy upgrade.
+- `taskly planning recover BACKUP.sqlite --db NEW.sqlite`: standalone V6
+  snapshot, non-overwriting recovery.
+- `taskly planning export NEW.sqlite --db CURRENT.sqlite`: verified
+  standalone snapshot of the explicit V6 database.
+  The four file operations return `{"status":"prepared"}` (export:
+  `{"status":"exported"}`). They do not select a database.
+- `taskly planning METHOD 'JSON_OBJECT' --db CURRENT.sqlite`: one shared
+  planning-wire DTO request. Methods: snapshot, search, detail, create,
+  save, complete, reopen, focus, create-project, update-project,
+  delete-project, reorder, delete. The response is the exact
+  planning-wire result, including explicit nulls and recurring successor
+  IDs. All payload fields are checked by the shared dispatcher; no raw SQL,
+  arbitrary file actions, reminder acknowledgement, or process-local undo.
+
+For example:
+
+```sh
+taskly planning init --db tasks-v6.sqlite
+taskly planning create '{"title":"First task","project":null,"plan":{"schedule":"inbox","start":null,"deadline":null,"recurrence":"none","anchor":null}}' --db tasks-v6.sqlite
+taskly planning snapshot '{"day":"2026-12-07","view":"inbox","project":null}' --db tasks-v6.sqlite
+```
+
+These are new explicit development commands, not a claim that the V5
+`list/add/update/done/undone` flags and result contracts already work
+against V6. Existing commands and their help/golden output remain unchanged.
+Automatic resolution of the production-selected V6 database, legacy
+CLI compatibility and live cross-process synchronization remain release
+gates. Database lifecycle and DTO semantics are shared with DATA-FORMAT.

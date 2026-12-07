@@ -17,7 +17,8 @@
          "model.rkt"
          "paths.rkt"
          "validation.rkt"
-         "version.rkt")
+         "version.rkt"
+         "planning-cli.rkt")
 
 (provide run-cli)
 
@@ -659,6 +660,8 @@
      (cmd-mklist (open-cli-database flags) a)]
     [(equal? sub "rmlist")
      (cmd-rmlist (open-cli-database flags) a)]
+    [(equal? sub "planning")
+     (run-planning-cli (cli-args-positionals a) flags)]
     [(equal? sub "version") (cmd-version a)]
     [(equal? sub "check-update") (cmd-check-update a)]
     [(equal? sub "install-cli") (cmd-install-cli)]
