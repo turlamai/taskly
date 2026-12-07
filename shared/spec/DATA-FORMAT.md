@@ -307,9 +307,16 @@ on disk after release: its existence is not ownership, and it must not be
 removed or replaced while another process might use it. Holding the open
 port holds the lock; close releases it, including normal process termination.
 Acquisition is nonblocking and fails with database error 4 if unavailable.
-It neither opens SQLite nor changes the selected database. This is a
-candidate primitive only, not integrated with session, CLI or GUI lifetimes.
+The lease primitive neither opens SQLite nor changes the selected database.
+Within one module instance a semaphore-protected registry also rejects
+duplicate leases for the same filesystem identity. Opt-in planning sessions
+accept a private lease root, acquire before SQLite open, and release only
+after disconnect. Failed validation closes the connection and releases
+the lease; a disconnect failure retains ownership. Existing host and CLI
+callers do not opt in yet, so production behavior is unchanged.
 It cannot coordinate nonparticipating writers, different lock directories,
 network/cloud filesystems or replacement of the underlying database file.
-Cross-platform subprocess qualification and integration are still required.
+The existing three-platform CI matrix explicitly exercises subprocess
+contention and session lifecycle. Qualification and integration with every
+V6 opener are still required.
 See Racket's file-port locking contract: https://docs.racket-lang.org/reference/file-ports.html.
