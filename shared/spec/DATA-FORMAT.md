@@ -339,3 +339,21 @@ host lifetime; changing either requires restart, and cleanup remains
 available even when configuration changes. No path is exposed on the wire.
 This does not qualify production concurrent access or selection-file
 coordination.
+
+### Validated startup activation candidate
+
+The host-neutral planning manager also offers a path-free startup outcome
+(mode and generation). Under the manager lock, an existing active session
+returns active without rebinding; an empty manager discovers the persisted
+selection and attempts validated V6 restore only for selection-present.
+Failure to acquire its lease, open it or validate it returns
+selection-unavailable, not active and not legacy fallback. Other discovery
+modes are retained. Retry is explicit; a failed attempt does not advance
+generation. Restore checks that the selection still names the observed
+target before binding, but does not rewrite selection metadata. A normal
+explicit selection continues to use the existing publication commit point.
+This is not cross-process selection-file serialization. No startup outcome
+opens a V5 database or creates a new one. The production host still needs
+to choose exactly one route owner and coordinate the legacy service before
+enabling this path. The existing development carrier and production startup
+remain unchanged.
