@@ -289,7 +289,10 @@ routing or qualified concurrent use.
 
 Setting `TASKLY_PLANNING_LEASE_ROOT` to the same absolute private local
 directory used by a participating manager opts explicit V6 CLI access into
-exclusive cooperative leases. DTO reads and legacy reads use read-only
+exclusive cooperative leases. The E2E-gated desktop planning adapter uses
+the same setting and freezes it when creating a manager; changing it
+requires a new host lifetime. Production hosts are not enabled by this
+setting alone. DTO reads and legacy reads use read-only
 sessions; mutations and export hold the lease through connection close.
 Copy upgrade/recovery holds the source lease through publication. A busy
 source or invalid root returns database exit 4; legacy list JSON retains

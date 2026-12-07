@@ -2,23 +2,38 @@
 ;; Development route only, on the persistent business worker. Both
 ;; database and selection-file paths are configured exclusively by host.
 (require racket/path "../racket/taskly/planning-manager.rkt"
-         "../racket/taskly/planning-startup.rkt")
+         "../racket/taskly/planning-startup.rkt"
+         "../racket/taskly/planning-lease.rkt")
 (provide make-planning-candidate candidate-dispatch! candidate-close!
          candidate-export-snapshot! candidate-prepare-copy!
          candidate-select! candidate-copy-check! candidate-prepare-new!)
-(struct candidate (manager selection-file) #:mutable)
-(define (make-planning-candidate) (candidate #f #f))
+(struct candidate (manager selection-file lease-root) #:mutable)
+(define (make-planning-candidate) (candidate #f #f #f))
 (define (env-path name)
   (define p (getenv name))
   (and p (not (equal? p "")) (path->complete-path p)))
+;; Freeze host-owned selection and coordination configuration once a
+;; manager exists. A change requires a fresh host, even after close.
+(define (check-configuration! c file root)
+  (when (and (candidate-manager c)
+             (not (and (equal? file (candidate-selection-file c))
+                       (equal? root (candidate-lease-root c)))))
+    (error 'planning "Planning host configuration changed; restart required.")))
+(define (ensure-manager! c file root)
+  (check-configuration! c file root)
+  (unless (candidate-manager c)
+    (set-candidate-manager! c (make-planning-manager #:selection-file file #:lease-root root))
+    (set-candidate-selection-file! c file)
+    (set-candidate-lease-root! c root))
+  (candidate-manager c))
 (define (candidate-dispatch! c method args)
   (define gate? (equal? (getenv "TASKLY_E2E") "1"))
   (define path (and gate? (env-path "TASKLY_PLANNING_CANDIDATE")))
   (define file (and gate? (env-path "TASKLY_PLANNING_SELECTION")))
   (define enabled? (or path file))
   (define m (candidate-manager c))
-  (when (and enabled? m (not (equal? file (candidate-selection-file c))))
-    (error 'planning "Planning selection configuration changed; restart required."))
+  (define root (and enabled? (configured-planning-lease-root)))
+  (when enabled? (check-configuration! c file root))
   (cond
     [(equal? method "startup-status")
      (unless (and (hash? args) (zero? (hash-count args)))
@@ -43,10 +58,7 @@
         ;; Lazy construction sees the verifier's actual host environment.
         ;; Keep one manager for the lifetime of this adapter, including
         ;; close/rebind, so its generation cannot silently reset.
-        (unless m
-          (set! m (make-planning-manager #:selection-file file))
-          (set-candidate-manager! c m)
-          (set-candidate-selection-file! c file))
+        (set! m (ensure-manager! c file root))
         (define current (planning-manager-state m))
         (define s
           (cond [path (planning-manager-activate! m path)]
@@ -82,7 +94,9 @@
   (define path (env-path "TASKLY_PLANNING_CANDIDATE"))
   (define file (env-path "TASKLY_PLANNING_SELECTION"))
   (define m (candidate-manager c))
-  (unless (and (or path file) m (equal? file (candidate-selection-file c))
+  (when (or path file)
+    (check-configuration! c file (configured-planning-lease-root)))
+  (unless (and (or path file) m
                (let ([active (planning-selection-path (planning-manager-state m))])
                  (and active (or (not path) (equal? path active)))))
     (error 'planning "Planning candidate must be bound by status."))
@@ -98,12 +112,7 @@
   (unless (and (equal? (getenv "TASKLY_E2E") "1")
                file (not (env-path "TASKLY_PLANNING_CANDIDATE")))
     (error 'planning "Interactive planning selection is unavailable."))
-  (when (and (candidate-manager c) (not (equal? file (candidate-selection-file c))))
-    (error 'planning "Planning selection configuration changed; restart required."))
-  (unless (candidate-manager c)
-    (set-candidate-manager! c (make-planning-manager #:selection-file file))
-    (set-candidate-selection-file! c file))
-  (candidate-manager c))
+  (ensure-manager! c file (configured-planning-lease-root)))
 
 (define (selection-state/json s)
   (hasheq 'available #t 'selected (and (planning-selection-path s) #t)

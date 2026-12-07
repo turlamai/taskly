@@ -317,7 +317,7 @@ the same root to activation and restoration. A busy new target leaves the
 previous active session, generation and selection metadata intact. Copy
 preparation (recovery or upgrade) also takes the source lease through
 publication and releases it on success or failure; it never activates the
-destination. Existing GUI and CLI callers do not opt in yet, so production
+destination. Development GUI and CLI callers may explicitly opt in; production
 behavior is unchanged. V5 clients not using the lease remain outside this
 coordination; existing offline source preconditions still apply. This is
 not a lock on selection metadata across managers.
@@ -332,5 +332,10 @@ The integration candidate combines this lease lifetime with the explicit
 V6 CLI adapters. CLI opt-in uses `TASKLY_PLANNING_LEASE_ROOT` (absolute private
 local directory); a participating manager must be constructed with that same
 root. The shared read-only session owns legacy projection and releases its
-lease after close. Existing GUI construction is unchanged; this does not
-qualify production concurrent access or selection-file coordination.
+lease after close. The existing E2E-gated desktop planning adapter uses
+the same environment parser for explicit-path and persistent-selection
+manager construction. Selection file and lease root are frozen for the
+host lifetime; changing either requires restart, and cleanup remains
+available even when configuration changes. No path is exposed on the wire.
+This does not qualify production concurrent access or selection-file
+coordination.
