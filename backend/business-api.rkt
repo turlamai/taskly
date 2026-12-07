@@ -256,6 +256,22 @@
 ;; The production V5 worker is reused, but its database/session is never
 ;; passed to the candidate adapter. Candidate files are host-selected.
 (define candidate (make-planning-candidate))
+;; This is an invalidation, not a data event. Only exclusive-mode
+;; successful task mutations publish it; legacy candidate verification
+;; does not wake a V5 workspace. Native delivery is best effort.
+(define planning-change-handler (box void))
+(provide set-planning-change-handler!)
+(define (set-planning-change-handler! handler)
+  (unless (and (procedure? handler) (procedure-arity-includes? handler 0))
+    (error 'planning "Expected zero-argument change handler."))
+  (set-box! planning-change-handler handler))
+(define planning-mutations
+  '("create" "quick-capture" "save" "complete" "reopen" "focus"
+    "create-project" "update-project" "delete-project" "reorder"
+    "delete-with-undo" "undo-delete" "delete"))
+(define (notify-planning-change!)
+  (with-handlers ([exn:fail? (lambda (_) (log-error "Could not publish planning change."))])
+    ((unbox planning-change-handler))))
 (define (planning-candidate/json method args)
   (on-business-worker
    (lambda ()
@@ -271,7 +287,11 @@
                (error 'planning "Owner status takes no arguments."))
              ;; Ownership is immutable and contains no filesystem paths.
              (hasheq 'owner (symbol->string (unbox worker-owner))))
-           (candidate-dispatch! candidate method args))))))
+           (let ([result (candidate-dispatch! candidate method args)])
+             (when (and (eq? (unbox worker-owner) 'planning)
+                        (member method planning-mutations))
+               (notify-planning-change!))
+             result))))))
 (define (close-planning-candidate!)
   (when (unbox worker)
     (on-business-worker (lambda () (candidate-close! candidate)))))

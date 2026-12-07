@@ -108,6 +108,9 @@
      (define id (planning-command! s 'create-task (field args 'title)
                                    (json->plan (field args 'plan)) (project-field args)))
      (planning-json-read s id)]
+    [(quick-capture)
+     (shape args '(text))
+     (planning-json-read s (planning-command! s 'quick-capture (field args 'text)))]
     [(save)
      (shape args '(id draft))
      (define draft (field args 'draft))

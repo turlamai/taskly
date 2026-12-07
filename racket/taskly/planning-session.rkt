@@ -3,7 +3,7 @@
 ;; The session owns the connection and serializes every request.
 (require db json racket/file racket/path racket/list racket/vector racket/match
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
-         "planning-snapshot-file.rkt" "planning-lease.rkt"
+         "planning-snapshot-file.rkt" "planning-lease.rkt" "date-parser.rkt"
          "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string
          (only-in "db.rkt" taskly-db db-task-by-id db-list-by-id))
 (provide open-planning-session close-planning-session!
@@ -193,6 +193,19 @@
         [(create-task)
          (unless (= (length args) 3) (fail "Expected title, plan and project."))
          (candidate-create-task! conn (car args) (cadr args) #:project (caddr args))]
+        [(quick-capture)
+         (unless (and (= (length args) 1) (string? (car args)))
+           (fail "Expected quick capture text."))
+         (define-values (title command) (extract-quick-add-command (car args)))
+         (define-values (deadline time)
+           (if command (parse-due-expression command) (values #f #f)))
+         ;; Inbox has no deadline. An explicitly supplied date is an
+         ;; actionable deadline, not a start date. The existing create
+         ;; transaction persists both the plan and reminder time.
+         (candidate-create-task! conn title
+           (if deadline (legacy-task-plan deadline)
+               (task-plan 'inbox #f #f 'none #f))
+           #:due-time time)]
         [(set-plan) (apply candidate-set-plan! conn args)]
         [(save-detail) (apply save-detail! conn args)]
         [(move-task) (apply candidate-move-task! conn args)]

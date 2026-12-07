@@ -399,3 +399,23 @@ activation is an explicit caller decision. This shared client does not select
 an owner, create a database, change the production default or implement the
 recovery screen. Frontend startup integration still needs the complete
 recovery journey and native-window acceptance.
+
+### Quick capture and cross-window invalidation candidate
+
+The generation-bound quick-capture method accepts only a text field. It uses
+the existing shared quick-add command extractor and date parser. Plain text
+captures to Inbox with no project. An explicit recognized date/time command
+creates an Anytime task with a deadline and optional HH:mm reminder (no
+start date); both are inserted in the same existing transaction. Invalid
+recognized commands and empty titles fail without creating a task. No new
+date grammar, inherited V5 default-list preference, or path argument is
+introduced. The TypeScript client exposes quickCapture for a bound generation.
+
+The exclusive worker emits the existing path-free changed invalidation after
+a successful task/project mutation, including quick capture. Reads, startup
+status, failed mutations and legacy-worker candidate calls do not publish.
+Successful no-op mutations may conservatively invalidate. Delivery failure is
+logged, not returned as a failed database commit; consumers must refetch, not
+replay the write. The Glaze host uses its existing event bus for this signal.
+Native popup and workspace subscriptions still require UI integration and
+real-window tests. No default production behavior is switched here.

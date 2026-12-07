@@ -50,6 +50,9 @@
 (engine:set-change-handler!
  (lambda (_snapshot)
    (bus-broadcast! bus 'changed 'null)))
+;; Same authenticated carrier and path-free invalidation as V5.
+(set-planning-change-handler!
+ (lambda () (bus-broadcast! bus 'changed 'null)))
 
 ;; ---- Glaze native business record declarations --------------------
 (define TAppInfo

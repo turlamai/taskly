@@ -61,6 +61,7 @@ export function createPlanningCandidate(generation: number) {
   detail: (id: number) => call<PlanningDetail>('detail', { id }),
   create: (title: string, plan: Plan, project: number | null = null) =>
     call<PlanningDetail>('create', { title, plan, project }),
+  quickCapture: (text: string) => call<PlanningDetail>('quick-capture', { text }),
   save: (id: number, draft: DetailDraft) => call<PlanningDetail>('save', { id, draft }),
   complete: (id: number, day: string) => call<{ successorId: number | null }>('complete', { id, day }),
   reopen: (id: number) => call<{ status: string }>('reopen', { id }),
