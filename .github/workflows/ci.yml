@@ -69,6 +69,8 @@ jobs:
         run: node --test design/prototype/planning-rules.test.cjs
       - name: Planning workspace generation isolation
         run: node --experimental-strip-types --test packages/core/tests/planning-generation.test.mjs
+      - name: Planning startup ownership contract
+        run: node --experimental-strip-types --test packages/core/tests/planning-startup.test.mjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend

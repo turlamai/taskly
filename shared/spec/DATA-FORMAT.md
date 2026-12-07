@@ -388,3 +388,14 @@ restore entry, and an explicit native selection remains possible. Legacy
 development status retains its existing activation semantics. The normal
 frontend boot, separate quick-capture window, reminders and change-event
 handling still require production V6 integration and real-window checks.
+
+The shared TypeScript startup client queries owner-status before choosing a
+boot path. Only an exact legacy owner response permits legacy boot. A planning
+owner invokes startup-activate, whose validated mode and safe integer
+generation are returned to the caller; active requires a positive generation.
+Unknown modes, unexpected fields, invalid generations and transport errors are
+rejected, never interpreted as legacy or as an active database. Repeated
+activation is an explicit caller decision. This shared client does not select
+an owner, create a database, change the production default or implement the
+recovery screen. Frontend startup integration still needs the complete
+recovery journey and native-window acceptance.
