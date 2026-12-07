@@ -626,12 +626,24 @@
 ;; Golden contract (db-unopenable): v1 `list --json` had already emitted
 ;; the empty array to stdout when the open failed, so the failure carries
 ;; a leading `[]` on stdout ahead of the exit-4 error JSON on stderr.
+(define (open-cli-read-database flags)
+  (define raw (flag flags 'db))
+  (if (explicit-v6-file? raw)
+      (with-handlers ([exn:fail? (lambda (e)
+                                  (raise-taskly 'database 4
+                                                (format "Cannot open database: ~a (~a)" raw (exn-message e))))])
+        (open-offline-v6-projection raw))
+      (open-cli-database flags)))
+
+(define (with-cli-db db proc)
+  (dynamic-wind void (lambda () (proc db)) (lambda () (close-taskly-db db))))
+
 (define (open-cli-database-for-list flags)
   (with-handlers ([exn:fail:taskly?
                    (lambda (e)
                      (when (flag flags 'json) (displayln "[]"))
                      (raise e))])
-    (open-cli-database flags)))
+    (open-cli-read-database flags)))
 
 (define (dispatch a)
   (define sub (cli-args-subcommand a))
@@ -641,9 +653,9 @@
      (display help-text)
      0]
     [(member sub '("list" "ls"))
-     (cmd-list (open-cli-database-for-list flags) a)]
+     (with-cli-db (open-cli-database-for-list flags) (lambda (db) (cmd-list db a)))]
     [(equal? sub "lists")
-     (cmd-lists (open-cli-database flags) a)]
+     (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-lists db a)))]
     [(equal? sub "add")
      (cmd-add (open-cli-database flags) a)]
     [(equal? sub "update")
@@ -655,7 +667,7 @@
     [(equal? sub "rm")
      (cmd-rm (open-cli-database flags) a)]
     [(equal? sub "search")
-     (cmd-search (open-cli-database flags) a)]
+     (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-search db a)))]
     [(equal? sub "mklist")
      (cmd-mklist (open-cli-database flags) a)]
     [(equal? sub "rmlist")

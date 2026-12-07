@@ -243,3 +243,7 @@ against V6. Existing commands and their help/golden output remain unchanged.
 Automatic resolution of the production-selected V6 database, legacy
 CLI compatibility and live cross-process synchronization remain release
 gates. Database lifecycle and DTO semantics are shared with DATA-FORMAT.
+
+### Legacy read projection for explicit V6 files (candidate)
+
+The offline `list`/`ls`, `lists`, and `search` commands accept an explicitly supplied standalone V6 database via `--db`. They retain the legacy output formatting, filters, limits, SQL LIKE search and deadline-only `today`/`planned` semantics; they are not aliases for the new planning views. Inbox tasks retain the existing nullable-project projection `listId: 0`, with no `listName`. A SQLite header version hint chooses the adapter without opening V5 files; the V6 adapter rejects sidecars, opens read-only, verifies the actual version, integrity and live invariants, and closes the connection after the command. No schema initialization or fallback to V5 for a recognized V6 file. Files with uncheckpointed schema versions are not supported offline. V5 mutation commands remain guarded against V6; use the explicit planning namespace for writes. No automatic selection routing or GUI concurrency qualification.

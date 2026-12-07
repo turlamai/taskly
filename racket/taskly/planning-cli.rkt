@@ -4,8 +4,9 @@
 ;; never fall back to the V5 default, write preferences, or select a DB.
 (require db json racket/path racket/string
          "errors.rkt" "planning-session.rkt" "planning-wire.rkt"
-         "planning-snapshot-file.rkt")
-(provide run-planning-cli)
+         "planning-snapshot-file.rkt" "planning-backup.rkt"
+         (only-in "db.rkt" taskly-db))
+(provide run-planning-cli explicit-v6-file? open-offline-v6-projection)
 
 (define methods
   '("snapshot" "search" "detail" "create" "save" "complete" "reopen"
@@ -32,6 +33,41 @@
     (define sidecar (string-append (path->string path) suffix))
     (when (or (file-exists? sidecar) (directory-exists? sidecar) (link-exists? sidecar))
       (db-fail "Close the database and resolve its journals before offline planning access."))))
+;; A raw SQLite header is only a routing hint, never schema validation.
+;; Avoid opening an unrelated V5 database merely to choose its adapter.
+;; For V6, reject sidecars before any SQLite connection is established.
+;; The authoritative version check below still runs inside SQLite.
+(define (explicit-v6-file? raw)
+  (and (string? raw)
+       (with-handlers ([exn:fail? (lambda (_) #f)])
+         (and (file-exists? raw)
+              (call-with-input-file raw
+                (lambda (in)
+                  (define header (read-bytes 64 in))
+                  (and (bytes? header) (= 64 (bytes-length header))
+                       (bytes=? (subbytes header 0 16) #"SQLite format 3\0")
+                       (= 6 (integer-bytes->integer header #f #t 60 64)))))))))
+
+;; Only the old read commands receive this read-only projection. Reuse
+;; the existing V5 query/format functions, never its schema initializer.
+;; The caller owns the returned connection and must disconnect it.
+(define (open-offline-v6-projection raw)
+  (define path (path->complete-path raw))
+  (assert-offline-file path)
+  (with-handlers ([exn:fail:taskly? raise]
+                  [exn:fail? (lambda (e) (db-fail (exn-message e)))])
+    (define conn (sqlite3-connect #:database path #:mode 'read-only))
+    (with-handlers ([exn:fail? (lambda (e)
+                                (disconnect conn)
+                                (db-fail (exn-message e)))])
+      (unless (= 6 (query-value conn "PRAGMA user_version"))
+        (db-fail "Expected a prepared V6 database."))
+      (unless (and (equal? (query-list conn "PRAGMA integrity_check") '("ok"))
+                   (null? (query-rows conn "PRAGMA foreign_key_check")))
+        (db-fail "V6 database integrity validation failed."))
+      (candidate-validate-live! conn)
+      (taskly-db conn path))))
+
 (define (with-planning path proc)
   (assert-offline-file path)
   (define s
