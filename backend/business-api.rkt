@@ -8,9 +8,7 @@
          racket/file
          racket/match
          racket/runtime-path
-         racket/path
-         (only-in "../racket/taskly/planning-lease.rkt" configured-planning-lease-root)
-         racket/string
+          racket/string
          racket/async-channel
          (prefix-in dto: "../racket/taskly/dto.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt")
@@ -176,15 +174,9 @@
        (error 'taskly "Database owner cannot change within a worker lifetime."))
      (unless (unbox worker)
        (when (eq? owner 'planning)
-         (define file (getenv "TASKLY_PLANNING_SELECTION"))
-         (unless (and (equal? (getenv "TASKLY_E2E") "1")
-                      (member (getenv "TASKLY_PLANNING_CANDIDATE") '(#f ""))
-                      file (path-string? file) (complete-path? file)
-                      (configured-planning-lease-root))
-           (error 'taskly "Exclusive planning requires trusted selection and lease configuration."))
-         ;; Freeze candidate configuration without opening or creating a
-         ;; database. Retire any old engine service before worker admission.
-         (candidate-dispatch! candidate "selection-status" (hasheq))
+         ;; Freeze and validate candidate configuration without opening
+         ;; a database; retire the old engine before worker admission.
+         (candidate-enter-exclusive! candidate)
          (engine:close_database))
        (set-box! worker-owner owner)
        (set-box! worker
@@ -273,7 +265,13 @@
        (when (and (equal? method "startup-activate")
                   (not (eq? (unbox worker-owner) 'planning)))
          (error 'planning "Validated startup requires an exclusive planning worker."))
-       (candidate-dispatch! candidate method args)))))
+       (if (equal? method "owner-status")
+           (begin
+             (unless (and (hash? args) (zero? (hash-count args)))
+               (error 'planning "Owner status takes no arguments."))
+             ;; Ownership is immutable and contains no filesystem paths.
+             (hasheq 'owner (symbol->string (unbox worker-owner))))
+           (candidate-dispatch! candidate method args))))))
 (define (close-planning-candidate!)
   (when (unbox worker)
     (on-business-worker (lambda () (candidate-close! candidate)))))

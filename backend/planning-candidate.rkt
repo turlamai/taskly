@@ -5,10 +5,11 @@
          "../racket/taskly/planning-startup.rkt"
          "../racket/taskly/planning-lease.rkt")
 (provide make-planning-candidate candidate-dispatch! candidate-close!
+         candidate-enter-exclusive!
          candidate-export-snapshot! candidate-prepare-copy!
          candidate-select! candidate-copy-check! candidate-prepare-new!)
-(struct candidate (manager selection-file lease-root) #:mutable)
-(define (make-planning-candidate) (candidate #f #f #f))
+(struct candidate (manager selection-file lease-root exclusive?) #:mutable)
+(define (make-planning-candidate) (candidate #f #f #f #f))
 (define (env-path name)
   (define p (getenv name))
   (and p (not (equal? p "")) (path->complete-path p)))
@@ -26,7 +27,27 @@
     (set-candidate-selection-file! c file)
     (set-candidate-lease-root! c root))
   (candidate-manager c))
+;; The exclusive worker never admits the development path override, even
+;; if the process environment changes after construction.
+(define (exclusive-configuration)
+  (define file (getenv "TASKLY_PLANNING_SELECTION"))
+  (define root (configured-planning-lease-root))
+  (unless (and (equal? (getenv "TASKLY_E2E") "1")
+               (member (getenv "TASKLY_PLANNING_CANDIDATE") '(#f ""))
+               file (path-string? file) (complete-path? file) root)
+    (error 'planning "Exclusive planning requires trusted selection and lease configuration."))
+  (values (path->complete-path file) root))
+(define (candidate-enter-exclusive! c)
+  (define-values (file root) (exclusive-configuration))
+  (ensure-manager! c file root)
+  (set-candidate-exclusive?! c #t)
+  (void))
+(define (check-exclusive! c)
+  (when (candidate-exclusive? c)
+    (define-values (file root) (exclusive-configuration))
+    (check-configuration! c file root)))
 (define (candidate-dispatch! c method args)
+  (check-exclusive! c)
   (define gate? (equal? (getenv "TASKLY_E2E") "1"))
   (define path (and gate? (env-path "TASKLY_PLANNING_CANDIDATE")))
   (define file (and gate? (env-path "TASKLY_PLANNING_SELECTION")))
@@ -38,8 +59,8 @@
     [(equal? method "startup-activate")
      (unless (and (hash? args) (zero? (hash-count args)))
        (error 'planning "Startup activation takes no arguments."))
-     (unless (and gate? file (not path))
-       (error 'planning "Validated startup requires persistent selection."))
+     (unless (and (candidate-exclusive? c) gate? file (not path))
+       (error 'planning "Validated startup requires exclusive persistent selection."))
      (define s (planning-manager-startup! (ensure-manager! c file root)))
      (hasheq 'mode (symbol->string (planning-startup-outcome-mode s))
              'generation (planning-startup-outcome-generation s))]
@@ -69,7 +90,8 @@
         (set! m (ensure-manager! c file root))
         (define current (planning-manager-state m))
         (define s
-          (cond [path (planning-manager-activate! m path)]
+          (cond [(candidate-exclusive? c) current]
+                [path (planning-manager-activate! m path)]
                 [(planning-selection-path current) current]
                 [else (planning-manager-restore! m)]))
         (if (planning-selection-path s)
@@ -81,8 +103,8 @@
                   (hash-has-key? args 'generation) (hash-has-key? args 'payload)
                   (hash? (hash-ref args 'payload)))
        (error 'planning "Expected planning generation and payload."))
-     ;; Only status can open/restore a file. An explicit host override
-     ;; must match the currently bound path before any command runs.
+     ;; Legacy development status may bind a file; exclusive startup
+     ;; activates explicitly. Commands never bind a file themselves.
      (unless (and m
                   (let ([active (planning-selection-path (planning-manager-state m))])
                     (and active (or (not path) (equal? path active)))))
@@ -97,6 +119,7 @@
 ;; Called only by the native host on the business worker. A browser
 ;; cannot supply target; the dialog returns it to the host directly.
 (define (bound-manager c)
+  (check-exclusive! c)
   (unless (equal? (getenv "TASKLY_E2E") "1")
     (error 'planning "Planning candidate is disabled."))
   (define path (env-path "TASKLY_PLANNING_CANDIDATE"))
@@ -116,6 +139,7 @@
 ;; Interactive selection requires a fixed private metadata file, not an
 ;; environment DB override. It can initialize before any database opens.
 (define (selection-manager c)
+  (check-exclusive! c)
   (define file (env-path "TASKLY_PLANNING_SELECTION"))
   (unless (and (equal? (getenv "TASKLY_E2E") "1")
                file (not (env-path "TASKLY_PLANNING_CANDIDATE")))

@@ -701,12 +701,10 @@
   (when t (with-handlers ([exn:fail? (lambda (_) (void))]) (tray-close t)))
   (set-box! tray-handle #f))
 
-(define engine-started? #f)
-
-(define (start-engine!)
-  (unless engine-started?
-    (start-business-worker!)
-    (set! engine-started? #t)))
+;; Only trusted host code can choose the worker owner. The default main
+;; module still uses legacy; a second call must not hide a mode mismatch.
+(define (start-engine! #:database-owner [owner 'legacy])
+  (start-business-worker! #:database-owner owner))
 
 (module+ main
   (start-engine!)

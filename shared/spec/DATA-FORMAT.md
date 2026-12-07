@@ -376,3 +376,15 @@ point still constructs the legacy worker; environment configuration alone
 cannot switch it. Existing development candidate testing stays available
 on the legacy worker but cannot invoke the exclusive startup method.
 No schema or production default changes are made by this candidate.
+
+The trusted desktop start-engine! constructor forwards database-owner
+explicitly; the production module still uses its legacy default. The
+existing candidate route exposes path-free owner-status, not a mode change.
+An exclusive candidate rejects any later explicit path override or changed,
+missing or invalid selection/lease configuration on all data and native
+file operations. Closing remains unconditional. Its ordinary status is
+read-only with respect to binding; startup-activate is the sole automatic
+restore entry, and an explicit native selection remains possible. Legacy
+development status retains its existing activation semantics. The normal
+frontend boot, separate quick-capture window, reminders and change-event
+handling still require production V6 integration and real-window checks.
