@@ -69,11 +69,11 @@
       (candidate-validate-live! conn)
       (taskly-db conn path))))
 
-(define (with-planning path proc)
+(define (with-planning path proc #:read-only? [read-only? #f])
   (assert-offline-file path)
   (define s
     (with-handlers ([exn:fail? (lambda (e) (db-fail (exn-message e)))])
-      (open-planning-session path)))
+      (open-planning-session path #:read-only? read-only?)))
   (dynamic-wind void (lambda () (proc s)) (lambda () (close-planning-session! s))))
 (define (offline-v6-transition! raw command id [day #f])
   (with-handlers ([exn:fail:taskly? raise]
@@ -119,7 +119,8 @@
               "exported")]
     [(member method methods)
      (define args-json (payload (one-arg args "Planning method requires one JSON object.")))
-     (with-planning path (lambda (s) (planning-rpc/json s method args-json)))]
+     (with-planning path (lambda (s) (planning-rpc/json s method args-json))
+                    #:read-only? (and (member method '("snapshot" "search" "detail")) #t))]
     [else (bad "Unknown offline planning method.")]))
 (define (run-planning-cli positionals flags)
   (unless (and (pair? positionals) (andmap (lambda (k) (memq k '(db json))) (hash-keys flags)))

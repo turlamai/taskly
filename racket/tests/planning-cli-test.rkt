@@ -70,6 +70,29 @@
      ;; Old read commands preserve their deadline-only projection and
      ;; existing formatting, including Inbox's historic listId=0.
      (define projection-before (file->bytes path))
+     ;; The new planning read namespace must be just as non-mutating as
+     ;; the legacy projection. Incomplete V6 checkpoints are not repaired
+     ;; by a query, even when the file is writable.
+     (check-equal? (length (hash-ref (snapshot) 'tasks)) 3)
+     (check-equal? (hash-ref (request "detail" (hasheq 'id id)) 'title) "First task")
+     (check-equal? (length (hash-ref (request "search" (hasheq 'day "2026-12-07" 'keyword "Weekly")) 'tasks)) 2)
+     (check-equal? (file->bytes path) projection-before)
+     (define checkpoint (build-path root "incomplete-v6.sqlite"))
+     (copy-file path checkpoint)
+     (define checkpoint-conn (sqlite3-connect #:database checkpoint #:mode 'read/write))
+     (dynamic-wind void
+       (lambda () (query-exec checkpoint-conn "DROP TABLE project_areas"))
+       (lambda () (disconnect checkpoint-conn)))
+     (define checkpoint-before (file->bytes checkpoint))
+     (for ([entry (in-list
+                   (list (cons "snapshot" (hasheq 'day "2026-12-07" 'view "all" 'project 'null))
+                         (cons "search" (hasheq 'day "2026-12-07" 'keyword "Weekly"))
+                         (cons "detail" (hasheq 'id id))))])
+       (failure 4 (cmd (car entry) (jsexpr->string (cdr entry)) checkpoint))
+       (check-equal? (file->bytes checkpoint) checkpoint-before))
+     (for* ([db-path (in-list (list path checkpoint))]
+            [suffix (in-list '("-wal" "-shm" "-journal"))])
+       (check-false (file-exists? (string-append (path->string db-path) suffix))))
      (define (legacy-read sub . flags)
        (success (append (list sub "--db" (path->string path) "--json") flags)))
      (define open-rows (legacy-read "list"))

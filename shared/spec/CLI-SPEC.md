@@ -228,6 +228,10 @@ are semantic contracts, not fixed field-order V5 golden output.
   planning-wire result, including explicit nulls and recurring successor
   IDs. All payload fields are checked by the shared dispatcher; no raw SQL,
   arbitrary file actions, reminder acknowledgement, or process-local undo.
+  Snapshot, search and detail open SQLite in read-only mode, check physical
+  integrity and live invariants, and never run checkpoint migration.
+  Incomplete V6 checkpoints are rejected with database exit 4 rather than
+  repaired by a read. The offline sidecar preflight still applies.
 
 For example:
 

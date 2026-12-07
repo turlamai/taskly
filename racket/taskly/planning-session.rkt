@@ -20,19 +20,25 @@
 (struct planning-detail (id project title notes priority tags subtasks url due-time created-at completed plan completed-on) #:transparent)
 (define (fail message) (raise-taskly 'validation 2 message))
 (define (opt v) (if (sql-null? v) #f v))
-(define (open-planning-session path)
+(define (open-planning-session path #:read-only? [read-only? #f])
   ;; No implicit creation or migration: caller explicitly prepares a
   ;; separate candidate first. Never open the active v5 database here.
   (unless (file-exists? path) (fail "Planning candidate does not exist."))
-  (define conn (sqlite3-connect #:database path #:mode 'read/write))
+  (define conn (sqlite3-connect #:database path #:mode (if read-only? 'read-only 'read/write)))
   (with-handlers ([exn:fail? (lambda (e) (disconnect conn) (raise e))])
     (unless (= (query-value conn "PRAGMA user_version") 6)
       (fail "Planning session requires a prepared v6 candidate."))
     (query-exec conn "PRAGMA foreign_keys=ON")
     (unless (= (query-value conn "PRAGMA foreign_keys") 1)
       (fail "Foreign keys could not be enabled."))
-    ;; Additive, unreleased v6 checkpoint upgrade; never alters v5.
-    (migrate-planning-candidate! conn)
+    ;; Read-only consumers must never run checkpoint DDL. Require an
+    ;; already complete V6 database and verify physical consistency.
+    (if read-only?
+        (unless (and (equal? (query-list conn "PRAGMA integrity_check") '("ok"))
+                     (null? (query-rows conn "PRAGMA foreign_key_check")))
+          (fail "Planning database integrity validation failed."))
+        ;; Additive, unreleased V6 checkpoint upgrade; never alters V5.
+        (migrate-planning-candidate! conn))
     ;; Validate live consistency, not the size limits of backup exchange.
     (candidate-validate-live! conn)
     (session conn (make-semaphore 1) #f #f 0 (make-reminder-session))))
