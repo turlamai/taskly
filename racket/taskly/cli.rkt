@@ -141,7 +141,7 @@
 ;; ---- arg parsing ----
 
 (define value-flags
-  '("--db" "--list" "--view" "--status" "--limit" "--due" "--time"
+  '("--db" "--selection" "--list" "--view" "--status" "--limit" "--due" "--time"
     "--notes" "--text" "--icon" "--color"))
 
 (struct cli-args (subcommand positionals flags) #:transparent)
@@ -703,6 +703,8 @@
 (define (dispatch a)
   (define sub (cli-args-subcommand a))
   (define flags (cli-args-flags a))
+  (when (and (flag flags 'selection) (not (equal? sub "planning")))
+    (raise-taskly 'validation 2 "--selection is only supported by planning commands."))
   (cond
     [(or (not sub) (equal? sub "help") (equal? sub "--help") (equal? sub "-h"))
      (display help-text)

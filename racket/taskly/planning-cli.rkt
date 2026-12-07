@@ -5,6 +5,7 @@
 (require db json racket/path racket/string
          "errors.rkt" "planning-session.rkt" "planning-wire.rkt"
          "planning-snapshot-file.rkt" "planning-backup.rkt"
+         "planning-selection-file.rkt"
          (only-in "db.rkt" taskly-db))
 (provide run-planning-cli explicit-v6-file? open-offline-v6-projection
          offline-v6-transition! offline-v6-edit! offline-v6-project!)
@@ -122,8 +123,20 @@
      (with-planning path (lambda (s) (planning-rpc/json s method args-json))
                     #:read-only? (and (member method '("snapshot" "search" "detail")) #t))]
     [else (bad "Unknown offline planning method.")]))
+;; Explicit selection metadata is read once per invocation. It is a
+;; path hint, not an authorization or an interprocess lock; the chosen
+;; database is independently validated by the normal offline session.
+(define (resolve-selected-v6 raw)
+  (unless (and (string? raw) (not (string=? (string-trim raw) "")))
+    (bad "Expected a nonblank --selection FILE."))
+  (with-handlers ([exn:fail? (lambda (_) (db-fail "Planning selection is missing, invalid or not V6."))])
+    (define target (read-planning-selection (path->complete-path raw)))
+    (unless (and target (explicit-v6-file? (path->string target)))
+      (db-fail "Planning selection is missing, invalid or not V6."))
+    (path->string target)))
+
 (define (run-planning-cli positionals flags)
-  (unless (and (pair? positionals) (andmap (lambda (k) (memq k '(db json))) (hash-keys flags)))
+  (unless (and (pair? positionals) (andmap (lambda (k) (memq k '(db selection json))) (hash-keys flags)))
     (bad "Use planning help; legacy options are not accepted."))
   (define method (car positionals))
   (define args (cdr positionals))
@@ -132,13 +145,19 @@
      (no-args args)
      (displayln "Offline V6 planning (close Taskly and other writers first)")
      (displayln "planning init|upgrade|recover|export --db PATH [SOURCE_OR_DESTINATION]")
-     (displayln "planning METHOD JSON_OBJECT --db PATH")
+     (displayln "planning METHOD JSON_OBJECT (--db PATH | --selection FILE)")
      (displayln (string-join methods ", "))
      0]
     [else
-     (define raw (hash-ref flags 'db #f))
+     (define db-path (hash-ref flags 'db #f))
+     (define selection (hash-ref flags 'selection #f))
+     (when (and db-path selection)
+       (bad "Use either --db PATH or --selection FILE, not both."))
+     (when (and selection (not (member method methods)))
+       (bad "--selection is only supported by planning DTO methods."))
+     (define raw (if selection (resolve-selected-v6 selection) db-path))
      (unless (and (string? raw) (not (string=? (string-trim raw) "")))
-       (bad "Offline planning requires an explicit --db PATH."))
+       (bad "Offline planning requires an explicit --db PATH or --selection FILE."))
      (with-handlers ([exn:fail:taskly? raise]
                      [exn:fail:sql? (lambda (e) (db-fail (exn-message e)))]
                      [exn:fail? (lambda (e) (raise-taskly 'generic 1 (exn-message e)))])

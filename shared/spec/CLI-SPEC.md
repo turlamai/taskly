@@ -205,8 +205,9 @@ commands are **offline**: close the application and any other writer
 before using them. A missing journal is not proof that another process
 has closed its connection. Concurrent CLI/desktop access is not qualified.
 
-Every non-help operation requires an explicit `--db PATH`; there is no
-default database resolution or configuration mutation. On success stdout
+Every non-help operation requires an explicit `--db PATH` or, for
+DTO methods only, `--selection FILE`. There is no default database
+resolution or configuration mutation. On success stdout
 contains one JSON value and a newline (even without `--json`); failures
 use the existing CLI stderr error envelope and exit codes. JSON objects
 are semantic contracts, not fixed field-order V5 golden output.
@@ -263,3 +264,20 @@ Offline `add` and `update` accept explicit prepared V6 `--db` with the existing 
 ### Legacy project aliases for explicit V6 files (candidate)
 
 Offline `mklist` and `rmlist` accept explicit prepared V6 `--db` paths. `mklist` creates an unassigned-area project using the existing project transaction and name rule, supports legacy icon and color flags, and normalizes unsigned 32-bit ARGB to signed storage; invalid or nonintegral colors are rejected. Duplicate names within the unassigned area are rejected under V6 rules (database exit 4). Explicit `rmlist` retains the legacy destructive meaning: remove the project and all its tasks in one transaction with foreign keys enabled, clearing associated task plans, focus, order and project links. Surviving predecessor successor IDs remain historical tombstones; unrelated tasks are untouched. Missing valid positive ID returns deleted false and exit 0. This is intentionally distinct from the ordinary V6 GUI/DTO delete-project action, which retains tasks by detaching them. Legacy output forms are retained. All legacy database command names now have explicit offline V6 adapters; runtime/golden verification, automatic selected-database routing and concurrent desktop/CLI use remain unqualified.
+
+### Explicit host selection (development candidate)
+
+DTO methods also accept `--selection FILE` instead of `--db PATH`.
+FILE is the existing host-owned V6 selection JSON, parsed using the same
+reader as the desktop manager. It is read once per command; the resolved
+file must exist, have a V6 header, pass the normal offline journal preflight
+and the session's authoritative schema validation. A missing, malformed,
+non-V6 or unavailable selection is database exit 4, with no fallback to
+V5, the default database, or another selection. Neither selection metadata
+nor configuration is changed. `--db` and `--selection` together are validation
+exit 2. Legacy commands and init/upgrade/recover/export cannot use
+`--selection`; those file operations still require explicit destinations.
+Close the desktop and other writers before each command; selection is not
+an interprocess lock, and changing the selection between invocations may
+change the target. This is opt-in offline access, not automatic production
+routing or qualified concurrent use.
