@@ -1,5 +1,5 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { createPlanningCandidate, planningCandidateStatus, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { createPlanningCandidate, planningCandidateStatus, planningSelection, type PlanningStartupMode, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
 import { createDatabaseDialog } from './planning-database';
 
@@ -24,24 +24,50 @@ export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const unavailable=(message:string)=>{
+  const unavailable=async()=>{
+    type GateMode=PlanningStartupMode|'restore-error'|'unavailable';
     const gate=el('main',undefined,'workspace');gate.id='databaseGate';
     const heading=el('h1',tr('数据库','Database'));
-    const explanation=el('p',message);explanation.setAttribute('role','status');
-    const dialog=createDatabaseDialog();
-    const manage=button(tr('管理数据库','Manage database'),()=>void dialog.open(),'primary-action');
-    manage.id='databaseGateOpen';
-    gate.append(heading,explanation,el('p',tr('可以创建新数据库、打开已有 V6 数据库，或恢复、升级为新副本。不会自动创建替代数据库。','Create a new database, open an existing V6 database, or restore or upgrade to a new copy. No replacement is created automatically.')),manage);
-    document.body.replaceChildren(gate,dialog.element);
+    const explanation=el('p',tr('正在检查数据库状态…','Checking database state…'));explanation.setAttribute('role','status');
+    gate.append(heading,explanation);document.body.replaceChildren(gate);
+    let mode:GateMode='unavailable';
+    try{
+      const discovery=await planningSelection.startupStatus();
+      if(discovery.available)mode=discovery.mode==='selection-present'?'restore-error':discovery.mode;
+    }catch{/* Fail closed without disclosing backend paths. */}
+    const messages:Record<GateMode,[string,string,string,string,'new'|'upgrade'|'select'|'retry']>={
+      fresh:['首次使用','Welcome to Taskly','创建新数据库，或打开已有 V6 数据库。','Create a new database or open an existing V6 database.','new'],
+      'legacy-present':['发现旧版数据库','Existing database found','请将已关闭的 V5 数据库升级为独立副本，原文件保留。','Upgrade a closed V5 database to a separate copy. The original is retained.','upgrade'],
+      'legacy-missing':['找不到旧版数据库','Previous database missing','请找回旧文件或恢复备份。不会自动创建替代数据库。','Locate the old file or restore a backup. No replacement is created automatically.','select'],
+      'legacy-invalid':['旧版配置异常','Legacy configuration unavailable','请检查旧版配置，或明确选择有效数据库。','Check the previous configuration or explicitly open a valid database.','select'],
+      'selection-missing':['找不到上次的数据库','Selected database missing','请打开有效数据库或恢复备份。不会自动创建替代数据库。','Open a valid database or restore a backup. No replacement is created automatically.','select'],
+      'selection-invalid':['数据库选择记录异常','Invalid database selection record','请在应用外修复选择记录，再重新检查。不会覆盖该记录。','Repair the selection record outside Taskly and retry. It will not be overwritten.','retry'],
+      'selection-present':['数据库验证失败','Database validation failed','原文件保留。请选择有效数据库或恢复备份。','The original is retained. Open a valid database or restore a backup.','select'],
+      'restore-error':['数据库验证失败','Database validation failed','原文件保留。请选择有效数据库或恢复备份。','The original is retained. Open a valid database or restore a backup.','select'],
+      unavailable:['数据库管理不可用','Database management unavailable','请重新检查。不会自动创建数据库。','Retry the check. No database is created automatically.','retry'],
+    };
+    const [titleZh,titleEn,bodyZh,bodyEn,action]=messages[mode];
+    heading.textContent=tr(titleZh,titleEn);explanation.textContent=tr(bodyZh,bodyEn);
+    gate.dataset.mode=mode;
+    const retry=button(tr('重新检查','Retry'),()=>location.reload(),action==='retry'?'primary-action':undefined);
+    retry.id='databaseGateRetry';
+    if(action==='retry')gate.append(retry);
+    else{
+      const dialog=createDatabaseDialog();
+      const manage=button(action==='new'?tr('创建新数据库','Create new database'):action==='upgrade'?tr('升级旧版数据库','Upgrade previous database'):tr('管理数据库','Manage database'),()=>void dialog.open(action),'primary-action');
+      manage.id='databaseGateOpen';gate.append(manage,retry);document.body.append(dialog.element);
+    }
+    const expected=new URLSearchParams(location.search).get('planning-startup-e2e');
+    if(expected){const {runStartupE2E}=await import('./planning-e2e');void runStartupE2E(expected);}
   };
   let api:PlanningCandidateClient;
   let boundGeneration:number;
   try {
     const binding=await planningCandidateStatus();
-    if(!binding.enabled){unavailable(tr('尚未打开规划数据库，或候选工作台未启用。','No planning database is open, or the candidate is disabled.'));return;}
+    if(!binding.enabled){await unavailable();return;}
     boundGeneration=binding.generation;
     api=createPlanningCandidate(boundGeneration);
-  }catch(e){unavailable(String(e));return;}
+  }catch{await unavailable();return;}
   let undoToken:number|null=null;
   const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;undo.id='planningUndo';
   const shell=el('main',undefined,'planning-shell'),nav=el('aside'),workspace=el('section',undefined,'workspace');

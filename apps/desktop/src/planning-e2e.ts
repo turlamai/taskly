@@ -157,3 +157,28 @@ export async function runDatabaseE2E(day:string,api:PlanningCandidateClient,gene
     await report(id,true,mode==='new-cancel'?'creation cancelled without changing workspace':'database prepared without switching current workspace');
   }catch(e){await report(id,false,e instanceof Error?e.message:String(e));}
 }
+
+/** Unbound startup fixtures are owned by the isolated native verifier.
+ * Never interpret a query parameter as permission to modify a database. */
+export async function runStartupE2E(expected:string){
+  try{await apiPost('api/host/e2e',{});}catch{return;}
+  const id='startup-'+expected;
+  try{
+    const gate=get<HTMLElement>('#databaseGate');
+    assert(gate.dataset.mode===expected,'unexpected startup mode: '+gate.dataset.mode);
+    assert(!document.querySelector('#planningCapture'),'task capture visible without a database');
+    assert(!document.querySelector('[data-task-id]'),'task rows visible without a database');
+    assert(!get<HTMLButtonElement>('#databaseGateRetry').disabled,'retry unavailable');
+    if(expected==='selection-invalid'){
+      assert(!document.querySelector('#databaseGateOpen'),'invalid selection exposes management actions');
+    }else{
+      get<HTMLButtonElement>('#databaseGateOpen').click();
+      const target=expected==='legacy-present'?'#dbUpgrade':'#dbSelect';
+      await until(()=>get<HTMLDialogElement>('#databaseDialog').open&&!get<HTMLButtonElement>(target).disabled&&document.activeElement===get<HTMLButtonElement>(target),'contextual management action');
+      assert(get<HTMLButtonElement>('#dbExport').disabled,'export allowed without a connection');
+      get<HTMLButtonElement>('#databaseDone').click();
+      await until(()=>!get<HTMLDialogElement>('#databaseDialog').open,'close management');
+    }
+    await report(id,true,'startup state and available actions verified');
+  }catch(e){await report(id,false,e instanceof Error?e.message:String(e));}
+}

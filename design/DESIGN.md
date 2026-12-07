@@ -278,3 +278,7 @@ Prototype checkpoint adf82ae61a5f6d996513b4ea21e6a926bdb4b032 precedes this chan
 ### State-aware startup prototype checkpoint
 
 Starting #186 41c9031668813e0c1cffc0d63220c35f84c425cf; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared #169. Expand existing fixture canvas to distinguish fresh, legacy, saved selection and unavailable/error states; contextual action focuses the appropriate existing management control, invalid selection and unavailable permit retry only. All prototype states simulated. Family visual gate remains unverified; draft candidate only.
+
+### State-aware startup draft integration
+
+Prototype checkpoint 68927c1610fac057a64594db81639810087dbdc4 precedes implementation. Candidate startup reads host discovery after an unsuccessful bind; no raw backend exception in the startup canvas. Fresh/legacy/recovery contextual buttons open the existing dialog and focus the recommended action. Invalid saved selection and unavailable discovery provide retry only. Unbound management rechecks metadata before enabling actions. Isolated real-window verifier phases close the candidate and exercise missing selection, malformed selection, existing legacy source and missing legacy source, preserving source and metadata bytes and checking absence of task controls. Fresh startup is covered by core discovery and prior creation tests; full fresh unbound window journey remains pending. No production activation or manual visual qualification. Runtime evidence for this new head pending.

@@ -24,6 +24,8 @@
          racket/runtime-path
          racket/string
          "backend/main.rkt"
+         (only-in "backend/business-api.rkt" close-planning-candidate!)
+         (only-in "racket/taskly/config.rkt" write-config!)
          "racket/taskly/paths.rkt"
          "racket/taskly/updater.rkt") ; current-update-base-url test seam
 
@@ -498,6 +500,60 @@
                                                                                 'view "all" 'project 'null))))])
                      (and (hash? next) (> (hash-ref next 'generation -1) generation)
                           (hash? old) (hash-has-key? old 'error)))))))
+     ;; Verify unbound startup through actual document navigation. The
+     ;; verifier owns this temporary home; never edit a user's config.
+     (define startup-ui-ok?
+       (and visible-copies-ok?
+            (let ()
+              (close-planning-candidate!)
+              (define missing (build-path (current-taskly-home) "planning-startup-missing.sqlite"))
+              (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
+              (define legacy-bytes (file->bytes legacy))
+              (define (phase mode)
+                (webview-navigate wv (string-append url "?planning-startup-e2e=" mode "#planning"))
+                (define id (string-append "planning-startup-" mode))
+                (define until (+ (current-inexact-milliseconds) 30000))
+                (let loop ()
+                  (define state (post-json url "api/host/e2e" (hasheq)))
+                  (define reports (and (hash? state) (hash-ref state 'reports '())))
+                  (define report (and (list? reports)
+                                      (for/first ([r (in-list reports)]
+                                                  #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
+                  (cond
+                    [report
+                     (printf "[verify:planning] ~a ok=~a ~a\n" id (hash-ref report 'ok #f) (hash-ref report 'detail ""))
+                     (eq? #t (hash-ref report 'ok #f))]
+                    [(>= (current-inexact-milliseconds) until) #f]
+                    [else (sleep 0.25) (loop)])))
+              ;; Write a valid metadata record referencing a file that is
+              ;; deliberately absent. The metadata writer accepts only
+              ;; existing database identity when replacing, so use an
+              ;; isolated fixture JSON, never the production writer.
+              (call-with-output-file candidate-selection #:exists 'truncate/replace
+                (lambda (out)
+                  (write-json (hasheq 'format "taskly-planning-selection" 'version 1
+                                     'path (path->string missing)) out)))
+              (define missing-bytes (file->bytes candidate-selection))
+              (and (phase "selection-missing")
+                   (equal? missing-bytes (file->bytes candidate-selection))
+                   (not (file-exists? missing))
+                   (begin
+                     (call-with-output-file candidate-selection #:exists 'truncate/replace
+                       (lambda (out) (display "invalid selection fixture" out)))
+                     (and (phase "selection-invalid")
+                          (equal? "invalid selection fixture" (file->string candidate-selection))))
+                   (begin
+                     (delete-file candidate-selection)
+                     (write-config! (hash "last-db-path" (path->string legacy)))
+                     (phase "legacy-present"))
+                   (equal? legacy-bytes (file->bytes legacy))
+                   (not (file-exists? candidate-selection))
+                   (begin
+                     (write-config! (hash "last-db-path" (path->string missing)))
+                     (phase "legacy-missing"))
+                   (not (file-exists? missing))
+                   (not (file-exists? candidate-selection))
+                   (equal? legacy-bytes (file->bytes legacy))))))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -585,6 +641,7 @@
                  (cons 'planning-native-selection selection-ok?)
                  (cons 'planning-native-new new-ok?)
                  (cons 'planning-visible-copy-and-rebind visible-copies-ok?)
+                 (cons 'planning-startup-recovery-ui startup-ui-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
      (webview-close wv))))
 

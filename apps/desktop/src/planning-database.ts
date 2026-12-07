@@ -69,13 +69,21 @@ export function createDatabaseDialog(binding?: Binding) {
   restart.addEventListener('click',reload);
   done.addEventListener('click',()=>{if(!pending)dialog.close();});
   dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
-  async function open() {
+  async function open(preferred?:'new'|'upgrade'|'select') {
     if(dialog.open||pending)return;
     observed=undefined; changed=false; pending=true;
     stateText.textContent=tr('正在读取数据库状态…','Reading database state…');
     outcomeText('pending',''); update(); dialog.showModal();
     try{
       observed=await planningSelection.status();
+      if(!binding&&observed.available){
+        const startup=await planningSelection.startupStatus();
+        if(!startup.available||startup.mode==='selection-invalid'){
+          changed=true;
+          stateText.textContent=tr('数据库选择记录无法确认，请重新检查。','Database selection cannot be confirmed. Retry the check.');
+          return;
+        }
+      }
       if(observed.available){
         changed=binding ? !observed.selected||observed.generation!==binding.generation : observed.selected;
       }
@@ -83,7 +91,11 @@ export function createDatabaseDialog(binding?: Binding) {
         binding?tr('已连接数据库','Database connected'):
         observed.available?tr('尚未连接数据库','No database connected'):tr('数据库管理不可用','Database management is unavailable');
     }catch(e){changed=true;stateText.textContent=tr('无法确认数据库状态','Could not confirm database state');outcomeText('error',e instanceof Error?e.message:String(e));}
-    finally{pending=false;update();}
+    finally{
+      pending=false;update();
+      const focus=preferred==='new'?create:preferred==='upgrade'?upgrade:preferred==='select'?select:null;
+      if(focus&&!focus.disabled)focus.focus();
+    }
   }
   async function run(action:Action) {
     if(pending||changed)return;
