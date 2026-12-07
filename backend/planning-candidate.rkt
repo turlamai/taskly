@@ -1,7 +1,8 @@
 #lang racket/base
 ;; Development route only, on the persistent business worker. Both
 ;; database and selection-file paths are configured exclusively by host.
-(require racket/path "../racket/taskly/planning-manager.rkt")
+(require racket/path "../racket/taskly/planning-manager.rkt"
+         "../racket/taskly/planning-startup.rkt")
 (provide make-planning-candidate candidate-dispatch! candidate-close!
          candidate-export-snapshot! candidate-prepare-copy!
          candidate-select! candidate-copy-check! candidate-prepare-new!)
@@ -19,6 +20,14 @@
   (when (and enabled? m (not (equal? file (candidate-selection-file c))))
     (error 'planning "Planning selection configuration changed; restart required."))
   (cond
+    [(equal? method "startup-status")
+     (unless (and (hash? args) (zero? (hash-count args)))
+       (error 'planning "Startup status takes no arguments."))
+     (if (and gate? file (not path))
+         (hasheq 'available #t
+                 'mode (symbol->string
+                        (planning-startup-mode (discover-planning-startup file))))
+         (hasheq 'available #f))]
     [(equal? method "selection-status")
      (unless (and (hash? args) (zero? (hash-count args)))
        (error 'planning "Selection status takes no arguments."))

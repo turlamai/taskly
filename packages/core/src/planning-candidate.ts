@@ -38,7 +38,9 @@ export type PlanningReminder = { token: string; kind: 'summary' | 'task'; count:
 type SelectionStatus = { available: false } | { available: true; selected: boolean; generation: number };
 const managementCall = <T>(method: string, observed: number): Promise<T> =>
   apiPost<T>('api/host/planning_candidate', { method, args: { generation: observed, payload: {} } });
+export type PlanningStartupMode = 'selection-present' | 'selection-missing' | 'selection-invalid' | 'legacy-present' | 'legacy-missing' | 'legacy-invalid' | 'fresh';
 export const planningSelection = {
+  startupStatus: () => apiPost<{ available: false } | { available: true; mode: PlanningStartupMode }>('api/host/planning_candidate', { method: 'startup-status', args: {} }),
   status: () => apiPost<SelectionStatus>('api/host/planning_candidate', { method: 'selection-status', args: {} }),
   prepareNew: (observed: number) => managementCall<{ status: 'prepared' | 'cancelled' }>('prepare-new', observed),
   select: (observed: number) => managementCall<{ status: 'cancelled' } | { status: 'selected'; generation: number }>('select-database', observed),
