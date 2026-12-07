@@ -327,7 +327,7 @@
          (for ([l (in-list lists)]) (displayln (list-row l))))])
   0)
 
-(define (cmd-add db a)
+(define (build-add db a #:v6? [v6? #f])
   (define flags (cli-args-flags a))
   (define text (validate-task-text! (join-positionals (cli-args-positionals a))))
   (define due (resolve-due! flags))
@@ -336,15 +336,12 @@
     (if (flag flags 'list)
         (resolve-list db (flag flags 'list))
         (let ([lists (db-lists db)])
-          (when (null? lists)
+          (when (and (null? lists) (not v6?))
             (raise-taskly 'not-found 3
                           "No lists exist yet. Create one with `taskly mklist` first."))
-          (car lists))))
-  (define new-id
-    (db-add-task!
-     db
-     (task-item 0
-                (todo-list-id list)
+          (and (pair? lists) (car lists)))))
+  (task-item 0
+                (if list (todo-list-id list) 0)
                 text
                 (car due)
                 time
@@ -355,8 +352,12 @@
                 0
                 '()
                 '()
-                #f)))
-  (define t (db-task-by-id db new-id))
+                #f))
+
+(define (cmd-add db a)
+  (emit-added (db-task-by-id db (db-add-task! db (build-add db a))) (cli-args-flags a)))
+
+(define (emit-added t flags)
   (cond
     [(flag flags 'json)
      (if (flag flags 'quiet)
@@ -366,11 +367,9 @@
     [else (displayln (task-row t))])
   0)
 
-(define (cmd-update db a)
+(define (build-update db a t #:v6? [v6? #f])
   (define flags (cli-args-flags a))
-  (define id (parse-id (cli-args-positionals a) "update"))
-  (define t (db-task-by-id db id))
-  (unless t (raise-taskly 'not-found 3 (format "Task not found: ~a" id)))
+  (define id (task-item-id t))
 
   (define text (task-item-text t))
   (when (flag flags 'text)
@@ -388,20 +387,33 @@
   (when (flag flags 'clear-due) (set! due-date #f))
   (set! due-time (parse-time-flag flags due-time))
   (when (flag flags 'clear-time) (set! due-time #f))
+  ;; V6 cannot retain a reminder when an existing deadline is cleared.
+  ;; A deliberately supplied new time without a deadline is rejected by
+  ;; save-detail; an unchanged dormant migrated time may be preserved.
+  (when (and v6? (task-item-due-date t) (not due-date)
+             (not (flag flags 'time)))
+    (set! due-time #f))
   (define notes (task-item-notes t))
   (when (flag flags 'notes) (set! notes (flag flags 'notes)))
   (when (flag flags 'clear-notes) (set! notes #f))
 
-  (db-update-task!
-   db
-   (task-item id list-id text due-date due-time
+  (task-item id list-id text due-date due-time
               (task-item-completed t) (task-item-created-at t) notes
               (task-item-list-name t)
               ;; CLI update has no flags for the v5 detail fields yet; the
               ;; stored values pass through untouched.
               (task-item-priority t) (task-item-tags t)
               (task-item-subtasks t) (task-item-url t)))
-  (define updated (db-task-by-id db id))
+
+(define (cmd-update db a)
+  (define id (parse-id (cli-args-positionals a) "update"))
+  (define t (db-task-by-id db id))
+  (unless t (raise-taskly 'not-found 3 (format "Task not found: ~a" id)))
+  (db-update-task! db (build-update db a t))
+  (emit-updated (db-task-by-id db id) (cli-args-flags a)))
+
+(define (emit-updated updated flags)
+  (define id (task-item-id updated))
   (cond
     [(flag flags 'json) (emit-json (task-json updated))]
     [(flag flags 'quiet) (displayln id)]
@@ -676,9 +688,16 @@
     [(equal? sub "lists")
      (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-lists db a)))]
     [(equal? sub "add")
-     (cmd-add (open-cli-database flags) a)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (emit-added (offline-v6-edit! (flag flags 'db) #f
+                      (lambda (db old) (build-add db a #:v6? #t))) flags)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-add db a))))]
     [(equal? sub "update")
-     (cmd-update (open-cli-database flags) a)]
+     (if (explicit-v6-file? (flag flags 'db))
+         (emit-updated (offline-v6-edit! (flag flags 'db)
+                        (parse-id (cli-args-positionals a) "update")
+                        (lambda (db old) (build-update db a old #:v6? #t))) flags)
+         (with-cli-db (open-cli-database flags) (lambda (db) (cmd-update db a))))]
     [(equal? sub "done")
      (if (explicit-v6-file? (flag flags 'db))
          (cmd-v6-completion a #t)

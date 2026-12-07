@@ -7,7 +7,7 @@
          "planning-snapshot-file.rkt" "planning-backup.rkt"
          (only-in "db.rkt" taskly-db))
 (provide run-planning-cli explicit-v6-file? open-offline-v6-projection
-         offline-v6-transition!)
+         offline-v6-transition! offline-v6-edit!)
 
 (define methods
   '("snapshot" "search" "detail" "create" "save" "complete" "reopen"
@@ -81,6 +81,13 @@
                   [exn:fail? (lambda (e) (raise-taskly 'generic 1 (exn-message e)))])
     (with-planning (path->complete-path raw)
       (lambda (s) (planning-legacy-transition! s command id day)))))
+
+(define (offline-v6-edit! raw id build)
+  (with-handlers ([exn:fail:taskly? raise]
+                  [exn:fail:sql? (lambda (e) (db-fail (exn-message e)))]
+                  [exn:fail? (lambda (e) (raise-taskly 'generic 1 (exn-message e)))])
+    (with-planning (path->complete-path raw)
+      (lambda (s) (planning-legacy-edit! s id build)))))
 
 (define (file-op thunk status)
   (with-handlers ([exn:fail:taskly? raise]

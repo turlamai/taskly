@@ -182,16 +182,24 @@
              (not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" project)))
     (fail "Project not found.")))
 
-(define (candidate-create-task! conn title plan #:project [project #f])
+(define (candidate-create-task! conn title plan #:project [project #f]
+                                #:notes [notes #f] #:due-time [time #f])
   (define text (validate-task-text! title))
   (validate-plan! plan)
+  (unless (or (not notes) (string? notes))
+    (raise-taskly 'validation 2 "Notes must be text."))
+  (when time
+    (unless (and (task-plan-deadline plan) (string? time)
+                 (regexp-match? #px"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" time))
+      (raise-taskly 'validation 2 "A reminder time requires a deadline and valid HH:mm.")))
   (call-with-transaction
    conn
    (lambda ()
      (require-v6 conn)
      (check-project conn project)
-     (query-exec conn "INSERT INTO tasks(list_id,text,due_date,completed,created_at) VALUES(?,?,?,0,?)"
-                 (nullable project) text (nullable (task-plan-deadline plan)) (local-timestamp))
+     (query-exec conn "INSERT INTO tasks(list_id,text,due_date,due_time,notes,completed,created_at) VALUES(?,?,?,?,?,0,?)"
+                 (nullable project) text (nullable (task-plan-deadline plan))
+                 (nullable time) (nullable notes) (local-timestamp))
      (define id (query-value conn "SELECT last_insert_rowid()"))
      (query-exec conn "INSERT INTO task_plans(task_id,schedule,start_date,deadline,recurrence,anchor) VALUES(?,?,?,?,?,?)"
                  id (symbol->string (task-plan-schedule plan)) (nullable (task-plan-start plan))

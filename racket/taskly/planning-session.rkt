@@ -8,7 +8,7 @@
          (only-in "db.rkt" taskly-db db-task-by-id))
 (provide open-planning-session close-planning-session!
          planning-export-snapshot!
-         planning-legacy-transition!
+         planning-legacy-transition! planning-legacy-edit!
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
          (struct-out planning-detail) planning-task-detail planning-search planning-reminders! planning-reminder-ack!)
@@ -70,6 +70,47 @@
               (fail "Recurring task history is locked after successor creation."))])
          (db-task-by-id projection id)]
         [else (fail "Unknown legacy planning transition.")]))))
+
+;; The trusted CLI parser constructs a legacy task-item using read-only
+;; projection queries under the session lock. Only the shared V6 create
+;; or save-detail transaction writes. No callback is exposed on the wire.
+(define (planning-legacy-edit! s id build)
+  (when id
+    (unless (and (exact-integer? id) (<= 1 id 9007199254740991))
+      (fail "Expected positive JS-safe integer ID.")))
+  (with-session s
+    (lambda (conn)
+      (define projection (taskly-db conn #f))
+      (define old (and id (db-task-by-id projection id)))
+      (when (and id (not old))
+        (raise-taskly 'not-found 3 (format "Task not found: ~a" id)))
+      (define draft (build projection old))
+      (define project (let ([p (task-item-list-id draft)]) (and (not (= p 0)) p)))
+      (define deadline (task-item-due-date draft))
+      (define result-id
+        (if id
+            (let* ([previous (detail conn id)]
+                   [plan (planning-detail-plan previous)]
+                   [next-plan
+                    (struct-copy task-plan plan
+                     [schedule (if (and deadline (memq (task-plan-schedule plan) '(inbox someday)))
+                                   'anytime (task-plan-schedule plan))]
+                     [deadline deadline])])
+              (save-detail! conn id (task-item-text draft) project next-plan
+                            (task-item-notes draft)
+                            (planning-detail-priority previous)
+                            (planning-detail-tags previous)
+                            (planning-detail-subtasks previous)
+                            (planning-detail-url previous)
+                            (task-item-due-time draft))
+              id)
+            (candidate-create-task! conn (task-item-text draft)
+                                    (if (or deadline project)
+                                        (legacy-task-plan deadline)
+                                        (task-plan 'inbox #f #f 'none #f))
+                                    #:project project #:notes (task-item-notes draft)
+                                    #:due-time (task-item-due-time draft))))
+      (db-task-by-id projection result-id))))
 
 (define (close-planning-session! s)
   (call-with-semaphore (session-lock s)
