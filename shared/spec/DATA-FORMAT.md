@@ -312,8 +312,15 @@ Within one module instance a semaphore-protected registry also rejects
 duplicate leases for the same filesystem identity. Opt-in planning sessions
 accept a private lease root, acquire before SQLite open, and release only
 after disconnect. Failed validation closes the connection and releases
-the lease; a disconnect failure retains ownership. Existing host and CLI
-callers do not opt in yet, so production behavior is unchanged.
+the lease; a disconnect failure retains ownership. Opt-in managers pass
+the same root to activation and restoration. A busy new target leaves the
+previous active session, generation and selection metadata intact. Copy
+preparation (recovery or upgrade) also takes the source lease through
+publication and releases it on success or failure; it never activates the
+destination. Existing GUI and CLI callers do not opt in yet, so production
+behavior is unchanged. V5 clients not using the lease remain outside this
+coordination; existing offline source preconditions still apply. This is
+not a lock on selection metadata across managers.
 It cannot coordinate nonparticipating writers, different lock directories,
 network/cloud filesystems or replacement of the underlying database file.
 The existing three-platform CI matrix explicitly exercises subprocess

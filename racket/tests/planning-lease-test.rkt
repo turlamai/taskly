@@ -2,7 +2,8 @@
 (require rackunit racket/file racket/path racket/runtime-path racket/system
          "../taskly/planning-lease.rkt" "../taskly/errors.rkt"
          "../taskly/planning-session.rkt" "../taskly/planning-snapshot-file.rkt"
-         "../taskly/db.rkt" "../taskly/planning.rkt")
+         "../taskly/db.rkt" "../taskly/planning.rkt"
+         "../taskly/planning-manager.rkt" "../taskly/planning-selection-file.rkt")
 (define-runtime-path lease-module "../taskly/planning-lease.rkt")
 (define-runtime-path errors-module "../taskly/errors.rkt")
 (define root (make-temporary-file "taskly-lease-~a" 'directory))
@@ -70,5 +71,59 @@
    (dynamic-wind void
      (lambda ()
        (check-equal? (length (planning-state-tasks (planning-snapshot reopened "2026-12-07" #:view 'all))) 1))
-     (lambda () (close-planning-session! reopened))))
+     (lambda () (close-planning-session! reopened)))
+   ;; Management switching is a commit boundary: a busy candidate must
+   ;; not retire the current session or publish a different selection.
+   (define next-db (build-path root "next.sqlite"))
+   (define recovered (build-path root "recovered.sqlite"))
+   (define metadata (build-path root "selection.json"))
+   (prepare-empty-v6! next-db)
+   (define m (make-planning-manager #:selection-file metadata #:lease-root locks))
+   (define blocker (make-planning-manager #:lease-root locks))
+   (dynamic-wind void
+     (lambda ()
+       (define first (planning-manager-activate! m database))
+       (define generation (planning-selection-generation first))
+       (define saved (file->bytes metadata))
+       (check-equal? (read-planning-selection metadata) database)
+       (planning-manager-activate! blocker next-db)
+       (check-equal? (child-attempt next-db locks) 4)
+       (check-exn database-error? (lambda () (planning-manager-select! m generation next-db)))
+       (check-exn database-error?
+                  (lambda () (planning-manager-prepare-copy! m generation 'recover next-db recovered)))
+       (check-false (file-exists? recovered))
+       (check-equal? (planning-manager-state m) first)
+       (check-equal? (file->bytes metadata) saved)
+       (check-equal? (child-attempt database locks) 4)
+       (check-equal? (hash-ref (planning-manager-dispatch! m generation "detail" (hasheq 'id 1)) 'title)
+                     "Under lease")
+       (planning-manager-close! blocker)
+       (check-equal? (child-attempt next-db locks) 0)
+       ;; A failed publication must release its source lease too.
+       (check-exn exn:fail? (lambda () (planning-manager-prepare-copy! m generation 'recover next-db database)))
+       (check-equal? (child-attempt next-db locks) 0)
+       (check-equal? (planning-manager-prepare-copy! m generation 'recover next-db recovered) recovered)
+       (check-true (file-exists? recovered))
+       (check-equal? (child-attempt next-db locks) 0)
+       (check-equal? (planning-manager-state m) first)
+       (check-equal? (file->bytes metadata) saved)
+       (define second (planning-manager-select! m generation next-db))
+       (check-true (> (planning-selection-generation second) generation))
+       (check-equal? (read-planning-selection metadata) next-db)
+       (check-equal? (child-attempt database locks) 0)
+       (check-equal? (child-attempt next-db locks) 4)
+       (check-exn exn:fail:taskly?
+                  (lambda () (planning-manager-dispatch! m generation "detail" (hasheq 'id 1)))))
+     (lambda ()
+       (planning-manager-close! blocker)
+       (planning-manager-close! m)))
+   (check-equal? (child-attempt next-db locks) 0)
+   ;; Restored selection acquires the same lease.
+   (define restored (make-planning-manager #:selection-file metadata #:lease-root locks))
+   (dynamic-wind void
+     (lambda ()
+       (check-equal? (planning-selection-path (planning-manager-restore! restored)) next-db)
+       (check-equal? (child-attempt next-db locks) 4))
+     (lambda () (planning-manager-close! restored)))
+   (check-equal? (child-attempt next-db locks) 0))
  (lambda () (delete-directory/files root)))
