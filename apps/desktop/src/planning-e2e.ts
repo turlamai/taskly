@@ -106,7 +106,7 @@ export async function runPlanningE2E(day:string,api:PlanningCandidateClient){
 /** Separate verifier phase after the original task and carrier journeys.
  * The host stages picker responses before navigation, never via page args.
  */
-export async function runDatabaseE2E(day:string,api:PlanningCandidateClient,generation:number,mode:'recover'|'upgrade'|'select'){
+export async function runDatabaseE2E(day:string,api:PlanningCandidateClient,generation:number,mode:'recover'|'upgrade'|'select'|'new'|'new-cancel'){
   try{await apiPost('api/host/e2e',{});}catch{return;}
   const id='database-ui-'+mode;
   try{
@@ -120,13 +120,25 @@ export async function runDatabaseE2E(day:string,api:PlanningCandidateClient,gene
       assert(!document.querySelector('[data-task-id]'),'old task DOM survived');
       assert(get<HTMLInputElement>('#planningCapture').value==='','old draft survived');
       assert(!get<HTMLDialogElement>('#databaseDialog').open,'old modal survived');
-      await report(id,true,'new empty database bound after document reload');
+      assert(before.projects.length===0,'fresh database must not require a project');
+      // A real first task, through Inbox navigation and the visible capture.
+      get<HTMLButtonElement>('[data-view="inbox"]').click();
+      await until(()=>idle()&&!!document.querySelector('[data-view="inbox"][aria-current="page"]'),'Inbox ready');
+      get<HTMLInputElement>('#planningCapture').value='First task in fresh database';
+      get<HTMLButtonElement>('#planningAdd').click();
+      await until(async()=>{
+        if(!idle())return false;
+        const snap=await api.snapshot(day,'inbox');
+        const task=snap.tasks.find(t=>t.title==='First task in fresh database');
+        return snap.tasks.length===1&&!!task&&task.project===null&&task.plan.schedule==='inbox'&&!!document.querySelector('[data-task-id="'+task.id+'"]');
+      },'project-free first task persisted');
+      await report(id,true,'fresh database rebound and first Inbox task created');
       return;
     }
     assert(generation===old,'unexpected generation before file operation');
     assert(before.tasks.length>0,'source workspace fixture missing tasks');
     get<HTMLButtonElement>('#databaseOpen').click();
-    const action=mode==='recover'?'#dbRecover':mode==='upgrade'?'#dbUpgrade':'#dbSelect';
+    const action=mode==='recover'?'#dbRecover':mode==='upgrade'?'#dbUpgrade':mode==='select'?'#dbSelect':'#dbNew';
     await until(()=>get<HTMLDialogElement>('#databaseDialog').open&&!get<HTMLButtonElement>(action).disabled,'database operation enabled');
     if(mode==='select'){
       get<HTMLButtonElement>(action).click();
@@ -136,11 +148,12 @@ export async function runDatabaseE2E(day:string,api:PlanningCandidateClient,gene
       throw new Error(get<HTMLElement>('#databaseOutcome').textContent||'selection failed');
     }
     get<HTMLButtonElement>(action).click();
-    await until(()=>['prepared','error'].includes(get<HTMLElement>('#databaseOutcome').dataset.result||''),'copy outcome');
-    assert(get<HTMLElement>('#databaseOutcome').dataset.result==='prepared',get<HTMLElement>('#databaseOutcome').textContent||'copy failed');
+    const expected=mode==='new-cancel'?'cancelled':'prepared';
+    await until(()=>[expected,'error'].includes(get<HTMLElement>('#databaseOutcome').dataset.result||''),'database preparation outcome');
+    assert(get<HTMLElement>('#databaseOutcome').dataset.result===expected,get<HTMLElement>('#databaseOutcome').textContent||'preparation failed');
     assert(JSON.stringify(await api.snapshot(day,'all'))===JSON.stringify(before),'copy changed current database');
     get<HTMLButtonElement>('#databaseDone').click();
     await until(()=>!get<HTMLDialogElement>('#databaseDialog').open,'close database dialog');
-    await report(id,true,'copy prepared without switching current workspace');
+    await report(id,true,mode==='new-cancel'?'creation cancelled without changing workspace':'database prepared without switching current workspace');
   }catch(e){await report(id,false,e instanceof Error?e.message:String(e));}
 }

@@ -270,3 +270,7 @@ Starting #186 739945a1b8f3f536475667550d38dcac960d898b; central policy b37c5815a
 ### First-run creation prototype checkpoint
 
 Starting #186 4fd83a00a82a9fcdedb89e0a43237fa0d451e0dd; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared on #169. Add Create new database beside Open in the existing database dialog, including unbound startup, cancellation and explicit selection after preparation; reuse existing tokens and fixture-only interaction. No new layout or visual approval. Family visual standard remains unverified; implementation remains draft, not production activation.
+
+### First-run creation draft integration
+
+Prototype checkpoint adf82ae61a5f6d996513b4ea21e6a926bdb4b032 precedes this change. Wire the new action in the existing candidate database dialog to prepare-new, disabled without persistent management or while busy. Real-window phases now test visible cancel and preparation without switching, explicit open of the new file, and actual project-free Inbox capture after reload, with independent SQLite verification. Existing recovery/upgrade verification remains intact. Unbound preparation is covered by adapter/core tests; this visible journey starts from a connected workspace. Production startup and family visual/native manual acceptance are not qualified. New checks pending.

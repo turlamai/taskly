@@ -4,7 +4,7 @@ import { planningSelection, type PlanningCandidateClient } from '@taskly/core';
 
 type Binding = { api: PlanningCandidateClient; generation: number };
 type State = Awaited<ReturnType<typeof planningSelection.status>>;
-type Action = 'select' | 'export' | 'recover' | 'upgrade';
+type Action = 'select' | 'new' | 'export' | 'recover' | 'upgrade';
 const zh = navigator.language.toLowerCase().startsWith('zh');
 const tr = (a: string, b: string) => zh ? a : b;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] => {
@@ -24,16 +24,17 @@ export function createDatabaseDialog(binding?: Binding) {
   const done = btn('databaseDone',tr('完成','Done'));
   const header = el('header'); header.append(title,done);
   const stateText = el('p'); stateText.id = 'databaseState';
-  const hint = el('p',tr('恢复与升级会创建新副本，不会覆盖原文件或自动切换。','Recovery and upgrade create a new copy, without overwriting the source or switching automatically.'));
+  const hint = el('p',tr('新建、恢复和升级不会覆盖原文件，也不会自动切换数据库。','Creation, recovery and upgrade never overwrite existing files or switch databases automatically.'));
   hint.className = 'meta-text';
   const actions = el('div'); actions.className = 'database-actions';
   const select = btn('dbSelect',tr('打开已有 V6 数据库','Open existing V6 database')); select.className='primary-action';
+  const create = btn('dbNew',tr('创建新数据库','Create new database'));
   const backup = btn('dbExport',tr('导出完整数据库备份','Export complete database snapshot'));
   const recover = btn('dbRecover',tr('从备份恢复为新数据库','Restore to a new database'));
   const upgrade = btn('dbUpgrade',tr('将 V5 升级为新副本','Upgrade V5 to a new copy'));
   const restart = btn('dbRestart',tr('重新加载工作台','Reload workspace')); restart.hidden=true;
   const outcome = el('p'); outcome.id='databaseOutcome'; outcome.setAttribute('role','status'); outcome.setAttribute('aria-live','polite');
-  actions.append(select,backup,recover,upgrade,restart);
+  actions.append(select,create,backup,recover,upgrade,restart);
   dialog.append(header,stateText,hint,actions,outcome);
   let observed:State|undefined, pending=false, changed=false, restarting=false;
   const outcomeText = (result:string,message:string) => {
@@ -43,6 +44,7 @@ export function createDatabaseDialog(binding?: Binding) {
     const interactive=observed?.available===true&&!changed;
     const usable=binding!==undefined&&!changed;
     select.disabled=pending||!interactive;
+    create.disabled=pending||!interactive;
     backup.disabled=pending||!usable;
     recover.disabled=pending||!(interactive||usable);
     upgrade.disabled=pending||!(interactive||usable);
@@ -86,7 +88,7 @@ export function createDatabaseDialog(binding?: Binding) {
   async function run(action:Action) {
     if(pending||changed)return;
     const state=observed;
-    if(action==='select'&&!state?.available)return;
+    if((action==='select'||action==='new')&&!state?.available)return;
     if(action==='export'&&!binding)return;
     if((action==='recover'||action==='upgrade')&&!state?.available&&!binding)return;
     pending=true;update();outcomeText('pending',tr('等待文件操作完成…','Waiting for file operation…'));
@@ -95,6 +97,9 @@ export function createDatabaseDialog(binding?: Binding) {
         const result=await planningSelection.select(state.generation);
         if(result.status==='selected'){reload();return;}
         outcomeText('cancelled',tr('已取消，未更改数据库。','Cancelled. Database unchanged.'));
+      }else if(action==='new'&&state?.available){
+        const result=await planningSelection.prepareNew(state.generation);
+        outcomeText(result.status,result.status==='prepared'?tr('新数据库已创建。请选择打开数据库以开始使用。','New database created. Use Open to start using it.'):tr('已取消，未更改数据库。','Cancelled. Database unchanged.'));
       }else if(action==='export'&&binding){
         const result=await binding.api.exportSnapshot();
         outcomeText(result.status,result.status==='exported'?tr('完整备份已导出。','Complete snapshot exported.'):tr('已取消，未更改数据库。','Cancelled. Database unchanged.'));
@@ -108,6 +113,7 @@ export function createDatabaseDialog(binding?: Binding) {
     finally{if(!restarting){pending=false;update();}}
   }
   select.addEventListener('click',()=>void run('select'));
+  create.addEventListener('click',()=>void run('new'));
   backup.addEventListener('click',()=>void run('export'));
   recover.addEventListener('click',()=>void run('recover'));
   upgrade.addEventListener('click',()=>void run('upgrade'));

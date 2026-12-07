@@ -415,13 +415,19 @@
               (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
               (define recovered (build-path (current-taskly-home) "planning-ui-recovered.sqlite"))
               (define upgraded (build-path (current-taskly-home) "planning-ui-upgraded.sqlite"))
+              (define fresh (build-path (current-taskly-home) "planning-ui-fresh.sqlite"))
               (define source-bytes (file->bytes source))
               (define legacy-bytes (file->bytes legacy))
               (define binding (post-json url "api/host/planning_candidate"
                                          (hasheq 'method "status" 'args (hasheq))))
               (define generation (and (hash? binding) (hash-ref binding 'generation #f)))
               (define (phase mode source target)
-                (stage-planning-pick! url source target)
+                (if (equal? mode "new-cancel")
+                    (let ([staged (post-json url "api/host/e2e_fs"
+                                            (hasheq 'op "stage_pick_cancel" 'path "" 'data ""))])
+                      (unless (and (hash? staged) (eq? #t (hash-ref staged 'exists #f)))
+                        (error 'verify "Could not stage creation cancellation.")))
+                    (stage-planning-pick! url source target))
                 (webview-navigate wv
                   (string-append url "?planning-db-e2e=" mode
                                  "&planning-db-generation=" (number->string generation) "#planning"))
@@ -464,8 +470,25 @@
                    (equal? binding
                            (post-json url "api/host/planning_candidate"
                                       (hasheq 'method "status" 'args (hasheq))))
-                   (phase "select" upgraded #f)
-                   (equal? upgraded (read-planning-selection candidate-selection))
+                   (phase "new-cancel" #f #f)
+                   (not (file-exists? fresh))
+                   (equal? active (read-planning-selection candidate-selection))
+                   (phase "new" fresh #f)
+                   (verified? fresh #t)
+                   (equal? active (read-planning-selection candidate-selection))
+                   (phase "select" fresh #f)
+                   (equal? fresh (read-planning-selection candidate-selection))
+                   ;; Independently read the new database after the UI
+                   ;; captures its first project-free Inbox task.
+                   (let ([conn (sqlite3-connect #:database fresh #:mode 'read-only)])
+                     (dynamic-wind void
+                       (lambda ()
+                         (and (= 0 (query-value conn "SELECT count(*) FROM lists"))
+                              (= 1 (query-value conn "SELECT count(*) FROM tasks"))
+                              (= 1 (query-value conn
+                                     "SELECT count(*) FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.list_id IS NULL AND t.text=? AND p.schedule='inbox'"
+                                     "First task in fresh database"))))
+                       (lambda () (disconnect conn))))
                    (let ([next (post-json url "api/host/planning_candidate"
                                           (hasheq 'method "status" 'args (hasheq)))]
                          [old (post-json url "api/host/planning_candidate"

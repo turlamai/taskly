@@ -31,14 +31,14 @@ export async function bootPlanning():Promise<void>{
     const dialog=createDatabaseDialog();
     const manage=button(tr('管理数据库','Manage database'),()=>void dialog.open(),'primary-action');
     manage.id='databaseGateOpen';
-    gate.append(heading,explanation,el('p',tr('可以打开有效的 V6 数据库，或恢复、升级为新副本。不会自动创建替代数据库。','Open an existing V6 database, or restore or upgrade to a new copy. No replacement is created automatically.')),manage);
+    gate.append(heading,explanation,el('p',tr('可以创建新数据库、打开已有 V6 数据库，或恢复、升级为新副本。不会自动创建替代数据库。','Create a new database, open an existing V6 database, or restore or upgrade to a new copy. No replacement is created automatically.')),manage);
     document.body.replaceChildren(gate,dialog.element);
   };
   let api:PlanningCandidateClient;
   let boundGeneration:number;
   try {
     const binding=await planningCandidateStatus();
-    if(!binding.enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}
+    if(!binding.enabled){unavailable(tr('尚未打开规划数据库，或候选工作台未启用。','No planning database is open, or the candidate is disabled.'));return;}
     boundGeneration=binding.generation;
     api=createPlanningCandidate(boundGeneration);
   }catch(e){unavailable(String(e));return;}
@@ -209,7 +209,7 @@ export async function bootPlanning():Promise<void>{
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
   const dbMode=new URLSearchParams(location.search).get('planning-db-e2e');
-  if(dbMode==='recover'||dbMode==='upgrade'||dbMode==='select'){
+  if(dbMode==='recover'||dbMode==='upgrade'||dbMode==='select'||dbMode==='new'||dbMode==='new-cancel'){
     const { runDatabaseE2E }=await import('./planning-e2e');
     void runDatabaseE2E(day(),api,boundGeneration,dbMode);
   }
