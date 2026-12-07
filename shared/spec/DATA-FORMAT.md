@@ -295,3 +295,21 @@ The existing gated planning carrier accepts prepare-new with the observed manage
 ### Read-only startup discovery before production cutover
 
 Startup discovery takes the private selection metadata first. A present selected file is only a candidate for validated restore; missing or invalid selection stays a recovery state and never falls back to a legacy database. Only when no V6 selection exists does discovery inspect the remembered V5 path (both config spellings, preferring the nonblank canonical key) or the existing default database. A missing remembered path differs from a fresh installation; invalid configuration or non-file paths stay explicit error states. Discovery never opens SQLite, creates directories/files, writes metadata, upgrades or activates. The development-only startup-status method exposes only available and a mode enum, no filesystem path, and requires the existing persistent-selection gate. All paths remain host-private. This does not enable production V6 or replace validated restore/upgrade.
+
+### Local cooperative access lease candidate
+
+A host-neutral experimental lease uses the operating system's exclusive
+file lock on a separate marker file, never the SQLite file itself. All
+participants must agree on one private, local lock directory. Existing
+SQLite targets are keyed by filesystem identity so alternate path spellings
+and aliases with the same identity use the same lease. The marker remains
+on disk after release: its existence is not ownership, and it must not be
+removed or replaced while another process might use it. Holding the open
+port holds the lock; close releases it, including normal process termination.
+Acquisition is nonblocking and fails with database error 4 if unavailable.
+It neither opens SQLite nor changes the selected database. This is a
+candidate primitive only, not integrated with session, CLI or GUI lifetimes.
+It cannot coordinate nonparticipating writers, different lock directories,
+network/cloud filesystems or replacement of the underlying database file.
+Cross-platform subprocess qualification and integration are still required.
+See Racket's file-port locking contract: https://docs.racket-lang.org/reference/file-ports.html.
