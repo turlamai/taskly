@@ -175,7 +175,7 @@
               (loop)))))))))
 (provide start-business-worker! planning-candidate/json close-planning-candidate!
          planning-candidate-export! planning-candidate-prepare-copy!
-         planning-candidate-select! planning-candidate-copy-check!)
+         planning-candidate-select! planning-candidate-copy-check! planning-candidate-prepare-new!)
 (define (on-business-worker thunk)
   (unless (unbox worker) (error 'taskly "business worker not started"))
   (define reply (make-async-channel))
@@ -280,3 +280,13 @@
                                  (raise (exn:fail:glaze:bad-param
                                          (exn-message e) (current-continuation-marks))))])
        (candidate-copy-check! candidate generation)))))
+
+(define (planning-candidate-prepare-new! generation [target #f])
+  (on-business-worker
+   (lambda ()
+     (with-handlers ([exn:fail? (lambda (e)
+                                 (raise (exn:fail:glaze:bad-param
+                                         (exn-message e) (current-continuation-marks))))])
+       (when (and target (engine:active-database-file? target))
+         (error 'planning "Cannot create a database over the active V5 database."))
+       (candidate-prepare-new! candidate generation target)))))
