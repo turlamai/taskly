@@ -7,6 +7,7 @@
          candidate-review (struct-out planning-review)
          candidate-create-task! candidate-delete-task! candidate-move-task!
          candidate-create-project! candidate-update-project! candidate-delete-project!
+         candidate-delete-project-with-tasks!
          candidate-projects (struct-out planning-project))
 
 (define (fail message) (raise-taskly 'database 4 message))
@@ -182,16 +183,24 @@
              (not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" project)))
     (fail "Project not found.")))
 
-(define (candidate-create-task! conn title plan #:project [project #f])
+(define (candidate-create-task! conn title plan #:project [project #f]
+                                #:notes [notes #f] #:due-time [time #f])
   (define text (validate-task-text! title))
   (validate-plan! plan)
+  (unless (or (not notes) (string? notes))
+    (raise-taskly 'validation 2 "Notes must be text."))
+  (when time
+    (unless (and (task-plan-deadline plan) (string? time)
+                 (regexp-match? #px"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" time))
+      (raise-taskly 'validation 2 "A reminder time requires a deadline and valid HH:mm.")))
   (call-with-transaction
    conn
    (lambda ()
      (require-v6 conn)
      (check-project conn project)
-     (query-exec conn "INSERT INTO tasks(list_id,text,due_date,completed,created_at) VALUES(?,?,?,0,?)"
-                 (nullable project) text (nullable (task-plan-deadline plan)) (local-timestamp))
+     (query-exec conn "INSERT INTO tasks(list_id,text,due_date,due_time,notes,completed,created_at) VALUES(?,?,?,?,?,0,?)"
+                 (nullable project) text (nullable (task-plan-deadline plan))
+                 (nullable time) (nullable notes) (local-timestamp))
      (define id (query-value conn "SELECT last_insert_rowid()"))
      (query-exec conn "INSERT INTO task_plans(task_id,schedule,start_date,deadline,recurrence,anchor) VALUES(?,?,?,?,?,?)"
                  id (symbol->string (task-plan-schedule plan)) (nullable (task-plan-start plan))
@@ -245,8 +254,13 @@
   (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
   (when area-id
     (query-exec conn "INSERT INTO project_areas(project_id,area_id) VALUES(?,?)" id area-id)))
-(define (candidate-create-project! conn name #:area [area #f])
+(define (candidate-create-project! conn name #:area [area #f]
+                                   #:icon [icon default-list-icon]
+                                   #:color [color default-list-color])
   (define clean (validate-list-name! name))
+  (unless (and (string? icon) (exact-integer? color)
+               (<= -2147483648 color 2147483647))
+    (raise-taskly 'validation 2 "Expected a project icon and signed ARGB color."))
   (call-with-transaction
    conn
    (lambda ()
@@ -254,7 +268,7 @@
      (define aid (area-id! conn area))
      (check-project-name conn clean aid 0)
      (query-exec conn "INSERT INTO lists(name,icon,color,created_at) VALUES(?,?,?,?)"
-                 clean default-list-icon default-list-color (local-timestamp))
+                 clean icon color (local-timestamp))
      (define id (query-value conn "SELECT last_insert_rowid()"))
      (assign-area! conn id aid)
      id)))
@@ -280,3 +294,24 @@
      (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
      (query-exec conn "DELETE FROM lists WHERE id=?" id)
      (void))))
+
+;; The explicit legacy rmlist command historically deletes the list AND
+;; its tasks. Keep this separate from ordinary project deletion, which
+;; detaches tasks. No wire action exposes this destructive variant.
+(define (candidate-delete-project-with-tasks! conn id)
+  (call-with-transaction
+   conn
+   (lambda ()
+     (require-v6 conn)
+     (cond
+       [(not (query-maybe-value conn "SELECT id FROM lists WHERE id=?" id)) #f]
+       [else
+        (unless (= 1 (query-value conn "PRAGMA foreign_keys"))
+          (fail "Cascade deletion requires enabled foreign keys."))
+        ;; Foreign keys cascade to planning rows, focus and manual order;
+        ;; successor_id deliberately has no foreign key: surviving
+        ;; predecessors retain historical tombstones.
+        (query-exec conn "DELETE FROM tasks WHERE list_id=?" id)
+        (query-exec conn "DELETE FROM project_areas WHERE project_id=?" id)
+        (query-exec conn "DELETE FROM lists WHERE id=?" id)
+        #t]))))

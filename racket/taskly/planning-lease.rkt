@@ -2,13 +2,18 @@
 ;; Candidate only. One shared private local lock root is required.
 ;; Never lock SQLite itself: Windows may enforce mandatory file locks.
 (require racket/file racket/path "errors.rkt")
-(provide acquire-planning-lease! release-planning-lease!)
+(provide acquire-planning-lease! release-planning-lease! configured-planning-lease-root)
 (struct lease (port identity) #:transparent)
 ;; OS lock semantics differ within a process. Do not rely on reentrancy
 ;; behavior for two sessions in the same Racket module instance.
 (define registry-lock (make-semaphore 1))
 (define registry (make-hash))
 (define (fail message) (raise-taskly 'database 4 message))
+(define (configured-planning-lease-root)
+  (define raw (getenv "TASKLY_PLANNING_LEASE_ROOT"))
+  (cond [(or (not raw) (equal? raw "")) #f]
+        [(and (path-string? raw) (complete-path? raw)) (string->path raw)]
+        [else (fail "Planning lease root must be an absolute private local directory.")]))
 (define (acquire-planning-lease! path lock-root)
   (with-handlers ([exn:fail:taskly? raise]
                   [exn:fail? (lambda (_) (fail "Planning database lease is unavailable."))])

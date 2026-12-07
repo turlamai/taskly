@@ -327,3 +327,10 @@ The existing three-platform CI matrix explicitly exercises subprocess
 contention and session lifecycle. Qualification and integration with every
 V6 opener are still required.
 See Racket's file-port locking contract: https://docs.racket-lang.org/reference/file-ports.html.
+
+The integration candidate combines this lease lifetime with the explicit
+V6 CLI adapters. CLI opt-in uses `TASKLY_PLANNING_LEASE_ROOT` (absolute private
+local directory); a participating manager must be constructed with that same
+root. The shared read-only session owns legacy projection and releases its
+lease after close. Existing GUI construction is unchanged; this does not
+qualify production concurrent access or selection-file coordination.

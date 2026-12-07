@@ -1,9 +1,10 @@
 #lang racket/base
-(require rackunit racket/file racket/path racket/runtime-path racket/system
+(require rackunit racket/file racket/path racket/runtime-path racket/system racket/list
          "../taskly/planning-lease.rkt" "../taskly/errors.rkt"
          "../taskly/planning-session.rkt" "../taskly/planning-snapshot-file.rkt"
          "../taskly/db.rkt" "../taskly/planning.rkt"
-         "../taskly/planning-manager.rkt" "../taskly/planning-selection-file.rkt")
+         "../taskly/planning-manager.rkt" "../taskly/planning-selection-file.rkt"
+         json "../taskly/cli.rkt")
 (define-runtime-path lease-module "../taskly/planning-lease.rkt")
 (define-runtime-path errors-module "../taskly/errors.rkt")
 (define root (make-temporary-file "taskly-lease-~a" 'directory))
@@ -125,5 +126,46 @@
        (check-equal? (planning-selection-path (planning-manager-restore! restored)) next-db)
        (check-equal? (child-attempt next-db locks) 4))
      (lambda () (planning-manager-close! restored)))
-   (check-equal? (child-attempt next-db locks) 0))
+   (check-equal? (child-attempt next-db locks) 0)
+   ;; Exercise actual CLI commands against a manager holding the same
+   ;; explicit root. Isolate the environment from other test modules.
+   (parameterize ([current-environment-variables
+                   (environment-variables-copy (current-environment-variables))])
+     (putenv "TASKLY_PLANNING_LEASE_ROOT" (path->string locks))
+     (define (run args)
+       (define out (open-output-string))
+       (define err (open-output-string))
+       (define code (parameterize ([current-output-port out] [current-error-port err])
+                      (run-cli args)))
+       (list code (get-output-string out) (get-output-string err)))
+     (define raw (path->string next-db))
+     (define query "{\"day\":\"2026-12-07\",\"view\":\"all\",\"project\":null}")
+     (define target (build-path root "cli-export.sqlite"))
+     (define commands
+       (list (list "planning" "snapshot" query "--db" raw)
+             (list "planning" "snapshot" query "--selection" (path->string metadata))
+             (list "planning" "export" (path->string target) "--db" raw)
+             (list "list" "--json" "--db" raw)
+             (list "lists" "--json" "--db" raw)
+             (list "search" "Held" "--db" raw)
+             (list "add" "Held" "--db" raw)
+             (list "planning" "recover" raw "--db" (path->string target))))
+     (define owner (make-planning-manager #:lease-root locks))
+     (dynamic-wind void
+       (lambda ()
+         (planning-manager-activate! owner next-db)
+         (define before (file->bytes metadata))
+         (for ([args (in-list commands)])
+           (define result (run args))
+           (check-equal? (car result) 4 (caddr result))
+           (check-equal? (hash-ref (string->jsexpr (caddr result)) 'exitCode) 4))
+         (check-equal? (cadr (run (list "list" "--json" "--db" raw))) "[]\n")
+         (check-false (file-exists? target))
+         (check-equal? (file->bytes metadata) before))
+       (lambda () (planning-manager-close! owner)))
+     (for ([args (in-list (take commands 7))])
+       (define result (run args))
+       (check-equal? (car result) 0 (caddr result))
+       (check-equal? (child-attempt next-db locks) 0))
+     (check-true (file-exists? target))))
  (lambda () (delete-directory/files root)))
