@@ -68,13 +68,29 @@ const databaseActions={
   recover:['从备份恢复为新数据库','选择独立备份 → 选择新目标 → 验证并保存。原备份与当前数据库保持不变。'],
   upgrade:['将 V5 升级为新副本','选择已关闭的 V5 数据库 → 选择新目标 → 验证升级副本。原文件保留，不自动打开新副本。']
 };
+const startupFixtures={
+  empty:['首次使用','创建新数据库，或打开已有 V6 数据库。','创建新数据库','new'],
+  legacy:['发现旧版数据库','请将已关闭的 V5 数据库升级为独立副本，原文件保留。','升级旧版数据库','upgrade'],
+  'legacy-missing':['找不到旧版数据库','请找回旧文件或恢复备份。不会自动创建替代数据库。','管理数据库','select'],
+  'legacy-invalid':['旧版配置异常','请检查旧版配置，或明确选择有效数据库。','管理数据库','select'],
+  missing:['找不到上次的数据库','请打开有效数据库或恢复备份。不会自动创建替代数据库。','管理数据库','select'],
+  invalid:['数据库选择记录异常','请在应用外修复选择记录，再重新检查。不会覆盖该记录。','重新检查','retry'],
+  'restore-error':['数据库验证失败','原文件保留。请选择有效数据库或恢复备份。','管理数据库','select'],
+  unavailable:['数据库管理不可用','请重新检查。不会自动创建数据库。','重新检查','retry']
+};
 function renderDatabaseFixture(){
   const selected=databaseFixture==='selected';
-  $('databaseState').textContent=selected?'已连接 · 示例数据库':databaseFixture==='missing'?'找不到上次选择的数据库':'尚未选择数据库';
+  const fixture=startupFixtures[databaseFixture]||startupFixtures.empty;
+  $('databaseState').textContent=selected?'已连接 · 示例数据库':fixture[0];
   $('dbExport').disabled=!selected;
+  const blocked=databaseFixture==='invalid'||databaseFixture==='unavailable';
+  for(const id of ['dbSelect','dbNew','dbRecover','dbUpgrade'])$(id).disabled=blocked;
   $('databaseGate').hidden=selected;
-  $('databaseGateTitle').textContent=databaseFixture==='missing'?'找不到上次的数据库':'尚未选择数据库';
-  $('databaseGateText').textContent=databaseFixture==='missing'?'原文件可能已移动。请打开有效数据库，或从备份恢复新副本；不会自动创建替代数据库。':'创建新数据库、打开已有 V6 数据库，或从备份恢复、升级旧数据库副本。';
+  $('databaseGateTitle').textContent=fixture[0];
+  $('databaseGateText').textContent=fixture[1];
+  $('databaseGateOpen').textContent=fixture[2];
+  $('databaseGateOpen').hidden=fixture[3]==='retry';
+  $('databaseGateRetry').hidden=fixture[3]!=='retry';
   for(const id of ['quickForm','daily','filter','tasks','empty','searchToggle','searchBox','editProject','summary','workspaceFoot']){
     const node=$(id);
     if(!selected)node.hidden=true;
@@ -91,7 +107,12 @@ function openDatabaseFixture(){
   renderDatabaseFixture();$('databaseDialog').showModal();
 }
 $('databaseOpen').addEventListener('click',openDatabaseFixture);
-$('databaseGateOpen').addEventListener('click',openDatabaseFixture);
+$('databaseGateOpen').addEventListener('click',()=>{
+  openDatabaseFixture();
+  const action=(startupFixtures[databaseFixture]||startupFixtures.empty)[3];
+  $(action==='new'?'dbNew':action==='upgrade'?'dbUpgrade':'dbSelect').focus();
+});
+$('databaseGateRetry').addEventListener('click',()=>{renderDatabaseFixture();$('databaseGateText').textContent+='（模拟重新检查）';});
 $('databaseGateSettings').addEventListener('click',settings);
 $('settingsDatabase').addEventListener('click',()=>{$('settingsDialog').close();openDatabaseFixture();});
 $('databaseFixture').addEventListener('change',()=>{

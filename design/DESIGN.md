@@ -274,3 +274,7 @@ Starting #186 4fd83a00a82a9fcdedb89e0a43237fa0d451e0dd; central policy b37c5815a
 ### First-run creation draft integration
 
 Prototype checkpoint adf82ae61a5f6d996513b4ea21e6a926bdb4b032 precedes this change. Wire the new action in the existing candidate database dialog to prepare-new, disabled without persistent management or while busy. Real-window phases now test visible cancel and preparation without switching, explicit open of the new file, and actual project-free Inbox capture after reload, with independent SQLite verification. Existing recovery/upgrade verification remains intact. Unbound preparation is covered by adapter/core tests; this visible journey starts from a connected workspace. Production startup and family visual/native manual acceptance are not qualified. New checks pending.
+
+### State-aware startup prototype checkpoint
+
+Starting #186 41c9031668813e0c1cffc0d63220c35f84c425cf; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared #169. Expand existing fixture canvas to distinguish fresh, legacy, saved selection and unavailable/error states; contextual action focuses the appropriate existing management control, invalid selection and unavailable permit retry only. All prototype states simulated. Family visual gate remains unverified; draft candidate only.
