@@ -510,3 +510,19 @@ introduced with pure validation, civil-date view membership, recurrence,
 focus selection and legacy projection tests. No persistent schema, public
 RPC, UI integration or release behavior changes in this slice. DATA-FORMAT
 §10 records the proposed non-destructive migration mapping.
+
+### Quick-capture popup candidate behavior
+
+The existing popup keeps its layout and owns no database lifecycle. Read the
+host owner first; only an explicit legacy response uses the legacy store.
+For an exclusive planning owner, read the already-bound generation without
+activating or creating a database and use the bound quick-capture method.
+Missing or invalid binding disables capture; there is no legacy fallback.
+An in-flight save blocks another Enter or Escape. Preserve the input on a
+failed save or a null legacy result. After an acknowledged commit, clear
+and lock the input before attempting to close; if closure fails, subsequent
+Enter or Escape retries closure only, not the write. This protects against
+repeated local submission and acknowledged-commit/close failure, not an
+ambiguous transport failure after a database commit. Do not automatically
+replay a write. Native popup acceptance and visual review remain required
+before production planning boot is enabled.
