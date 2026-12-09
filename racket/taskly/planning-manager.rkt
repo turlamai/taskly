@@ -2,7 +2,8 @@
 ;; Host-owned V6 activation boundary. No browser-supplied paths or
 ;; V5 configuration changes. One manager owns one active session.
 (require racket/file racket/path "planning-session.rkt" "planning-wire.rkt" "errors.rkt"
-         "planning-selection-file.rkt" "planning-snapshot-file.rkt")
+         "planning-selection-file.rkt" "planning-snapshot-file.rkt"
+         "planning-lease.rkt")
 (provide make-planning-manager planning-manager-state
          planning-manager-activate! planning-manager-restore! planning-manager-close! planning-manager-dispatch!
          planning-manager-export-snapshot! planning-manager-prepare-copy!
@@ -10,9 +11,13 @@
          (struct-out planning-selection))
 
 (struct planning-selection (path generation) #:transparent)
-(struct manager (lock session path identity generation selection-file) #:mutable)
-(define (make-planning-manager #:selection-file [file #f])
-  (manager (make-semaphore 1) #f #f #f 0 (and file (path->complete-path file))))
+(struct manager (lock session path identity generation selection-file lease-root) #:mutable)
+(define (make-planning-manager #:selection-file [file #f] #:lease-root [root #f])
+  ;; The trusted host must choose the same private local root as other
+  ;; participants. The existing callers remain opt-out by default.
+  (manager (make-semaphore 1) #f #f #f 0
+           (and file (path->complete-path file))
+           (and root (path->complete-path root))))
 (define (fail msg) (raise-taskly 'validation 2 msg))
 (define (selection m) (planning-selection (manager-path m) (manager-generation m)))
 (define (locked m proc) (call-with-semaphore (manager-lock m) proc))
@@ -30,7 +35,7 @@
     [(and (manager-session m) (equal? identity (manager-identity m)))
      (selection m)]
     [else
-     (define next (open-planning-session target))
+     (define next (open-planning-session target #:lease-root (manager-lease-root m)))
      (with-handlers ([exn:fail?
                       (lambda (e)
                         (close-planning-session! next)
@@ -116,10 +121,21 @@
       (when (and (manager-session m) (file-exists? source)
                  (equal? (file-or-directory-identity source) (manager-identity m)))
         (fail "Close the source database before preparing a copy."))
-      (case kind
-        [(recover) (recover-planning-snapshot! source target)]
-        [(upgrade) (prepare-v6-copy! source target)]
-        [else (fail "Unknown planning copy operation.")]))))
+      (define operation
+        (case kind
+          [(recover) recover-planning-snapshot!]
+          [(upgrade) prepare-v6-copy!]
+          [else (fail "Unknown planning copy operation.")]))
+      ;; Copy operations read an existing source outside the active
+      ;; session. Keep the source lease until staged publication and
+      ;; verification finish. Destination publication remains no-replace.
+      (define root (manager-lease-root m))
+      (if root
+          (let ([held (acquire-planning-lease! source root)])
+            (dynamic-wind void
+                          (lambda () (operation source target))
+                          (lambda () (release-planning-lease! held))))
+          (operation source target)))))
 
 ;; Trusted host-only first-run preparation. Recheck after a native save
 ;; picker; generation 0 is valid before the first active database.

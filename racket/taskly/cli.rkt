@@ -141,7 +141,7 @@
 ;; ---- arg parsing ----
 
 (define value-flags
-  '("--db" "--list" "--view" "--status" "--limit" "--due" "--time"
+  '("--db" "--selection" "--list" "--view" "--status" "--limit" "--due" "--time"
     "--notes" "--text" "--icon" "--color"))
 
 (struct cli-args (subcommand positionals flags) #:transparent)
@@ -681,36 +681,34 @@
 ;; Golden contract (db-unopenable): v1 `list --json` had already emitted
 ;; the empty array to stdout when the open failed, so the failure carries
 ;; a leading `[]` on stdout ahead of the exit-4 error JSON on stderr.
-(define (open-cli-read-database flags)
-  (define raw (flag flags 'db))
-  (if (explicit-v6-file? raw)
-      (with-handlers ([exn:fail? (lambda (e)
-                                  (raise-taskly 'database 4
-                                                (format "Cannot open database: ~a (~a)" raw (exn-message e))))])
-        (open-offline-v6-projection raw))
-      (open-cli-database flags)))
-
 (define (with-cli-db db proc)
   (dynamic-wind void (lambda () (proc db)) (lambda () (close-taskly-db db))))
 
-(define (open-cli-database-for-list flags)
-  (with-handlers ([exn:fail:taskly?
-                   (lambda (e)
-                     (when (flag flags 'json) (displayln "[]"))
-                     (raise e))])
-    (open-cli-read-database flags)))
+(define (with-cli-read-database flags proc #:list? [list? #f])
+  (define raw (flag flags 'db))
+  (define (on-open-error e)
+    (when (and list? (flag flags 'json)) (displayln "[]"))
+    (raise e))
+  (if (explicit-v6-file? raw)
+      (with-offline-v6-projection raw proc on-open-error)
+      (with-cli-db
+       (with-handlers ([exn:fail:taskly? on-open-error])
+         (open-cli-database flags))
+       proc)))
 
 (define (dispatch a)
   (define sub (cli-args-subcommand a))
   (define flags (cli-args-flags a))
+  (when (and (flag flags 'selection) (not (equal? sub "planning")))
+    (raise-taskly 'validation 2 "--selection is only supported by planning commands."))
   (cond
     [(or (not sub) (equal? sub "help") (equal? sub "--help") (equal? sub "-h"))
      (display help-text)
      0]
     [(member sub '("list" "ls"))
-     (with-cli-db (open-cli-database-for-list flags) (lambda (db) (cmd-list db a)))]
+     (with-cli-read-database flags (lambda (db) (cmd-list db a)) #:list? #t)]
     [(equal? sub "lists")
-     (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-lists db a)))]
+     (with-cli-read-database flags (lambda (db) (cmd-lists db a)))]
     [(equal? sub "add")
      (if (explicit-v6-file? (flag flags 'db))
          (emit-added (offline-v6-edit! (flag flags 'db) #f
@@ -735,7 +733,7 @@
          (cmd-v6-rm a)
          (with-cli-db (open-cli-database flags) (lambda (db) (cmd-rm db a))))]
     [(equal? sub "search")
-     (with-cli-db (open-cli-read-database flags) (lambda (db) (cmd-search db a)))]
+     (with-cli-read-database flags (lambda (db) (cmd-search db a)))]
     [(equal? sub "mklist")
      (if (explicit-v6-file? (flag flags 'db))
          (cmd-v6-mklist a)

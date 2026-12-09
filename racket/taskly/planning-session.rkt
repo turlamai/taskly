@@ -3,29 +3,37 @@
 ;; The session owns the connection and serializes every request.
 (require db json racket/file racket/path racket/list racket/vector racket/match
          "planning.rkt" "planning-store.rkt" "planning-backup.rkt"
-         "planning-snapshot-file.rkt"
+         "planning-snapshot-file.rkt" "planning-lease.rkt"
          "reminder.rkt" "errors.rkt" "clock.rkt" "validation.rkt" "model.rkt" racket/string
          (only-in "db.rkt" taskly-db db-task-by-id db-list-by-id))
 (provide open-planning-session close-planning-session!
          planning-export-snapshot!
          planning-legacy-transition! planning-legacy-edit! planning-legacy-project!
+         planning-legacy-read
          planning-command! planning-snapshot
          (struct-out planning-row) (struct-out planning-state)
          (struct-out planning-detail) planning-task-detail planning-search planning-reminders! planning-reminder-ack!)
 
-(struct session (conn lock closed? undo serial reminders) #:mutable)
+(struct session (conn lock closed? undo serial reminders lease) #:mutable)
 (struct deleted-task (token task plan focus rank) #:transparent)
 (struct planning-row (id project title completed plan completed-on priority rank) #:transparent)
 (struct planning-state (day tasks projects focus review) #:transparent)
 (struct planning-detail (id project title notes priority tags subtasks url due-time created-at completed plan completed-on) #:transparent)
 (define (fail message) (raise-taskly 'validation 2 message))
 (define (opt v) (if (sql-null? v) #f v))
-(define (open-planning-session path #:read-only? [read-only? #f])
+(define (open-planning-session path #:read-only? [read-only? #f] #:lease-root [lease-root #f])
   ;; No implicit creation or migration: caller explicitly prepares a
   ;; separate candidate first. Never open the active v5 database here.
   (unless (file-exists? path) (fail "Planning candidate does not exist."))
-  (define conn (sqlite3-connect #:database path #:mode (if read-only? 'read-only 'read/write)))
-  (with-handlers ([exn:fail? (lambda (e) (disconnect conn) (raise e))])
+  (define held (and lease-root (acquire-planning-lease! path lease-root)))
+  (define conn #f)
+  (with-handlers ([exn?
+                   (lambda (e)
+                     ;; Retain the lease if disconnect itself fails.
+                     (when conn (disconnect conn))
+                     (when held (release-planning-lease! held))
+                     (raise e))])
+    (set! conn (sqlite3-connect #:database path #:mode (if read-only? 'read-only 'read/write)))
     (unless (= (query-value conn "PRAGMA user_version") 6)
       (fail "Planning session requires a prepared v6 candidate."))
     (query-exec conn "PRAGMA foreign_keys=ON")
@@ -41,7 +49,7 @@
         (migrate-planning-candidate! conn))
     ;; Validate live consistency, not the size limits of backup exchange.
     (candidate-validate-live! conn)
-    (session conn (make-semaphore 1) #f #f 0 (make-reminder-session))))
+    (session conn (make-semaphore 1) #f #f 0 (make-reminder-session) held)))
 (define (with-session s proc)
   (call-with-semaphore (session-lock s)
     (lambda ()
@@ -55,6 +63,10 @@
 ;; legacy existence check, shared transaction and stored task projection.
 ;; The taskly-db wrapper is used ONLY for the existing read query, never
 ;; for V5 writes or initialization.
+;; Trusted CLI formatter adapter; caller owns a read-only session.
+;; The projection does not own or disconnect the underlying connection.
+(define (planning-legacy-read s proc)
+  (with-session s (lambda (conn) (proc (taskly-db conn #f)))))
 (define (planning-legacy-transition! s command id [day #f])
   (unless (and (exact-integer? id) (<= 1 id 9007199254740991))
     (fail "Expected positive JS-safe integer ID."))
@@ -142,6 +154,7 @@
     (lambda ()
       (unless (session-closed? s)
         (disconnect (session-conn s))
+        (when (session-lease s) (release-planning-lease! (session-lease s)))
         (set-session-undo! s #f)
         (set-session-closed?! s #t)))))
 (define (snapshot conn day view project)

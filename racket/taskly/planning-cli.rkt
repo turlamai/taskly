@@ -5,8 +5,8 @@
 (require db json racket/path racket/string
          "errors.rkt" "planning-session.rkt" "planning-wire.rkt"
          "planning-snapshot-file.rkt" "planning-backup.rkt"
-         (only-in "db.rkt" taskly-db))
-(provide run-planning-cli explicit-v6-file? open-offline-v6-projection
+         "planning-selection-file.rkt" "planning-lease.rkt")
+(provide run-planning-cli explicit-v6-file? with-offline-v6-projection
          offline-v6-transition! offline-v6-edit! offline-v6-project!)
 
 (define methods
@@ -49,32 +49,32 @@
                        (bytes=? (subbytes header 0 16) #"SQLite format 3\0")
                        (= 6 (integer-bytes->integer header #f #t 60 64)))))))))
 
-;; Only the old read commands receive this read-only projection. Reuse
-;; the existing V5 query/format functions, never its schema initializer.
-;; The caller owns the returned connection and must disconnect it.
-(define (open-offline-v6-projection raw)
-  (define path (path->complete-path raw))
-  (assert-offline-file path)
-  (with-handlers ([exn:fail:taskly? raise]
-                  [exn:fail? (lambda (e) (db-fail (exn-message e)))])
-    (define conn (sqlite3-connect #:database path #:mode 'read-only))
-    (with-handlers ([exn:fail? (lambda (e)
-                                (disconnect conn)
-                                (db-fail (exn-message e)))])
-      (unless (= 6 (query-value conn "PRAGMA user_version"))
-        (db-fail "Expected a prepared V6 database."))
-      (unless (and (equal? (query-list conn "PRAGMA integrity_check") '("ok"))
-                   (null? (query-rows conn "PRAGMA foreign_key_check")))
-        (db-fail "V6 database integrity validation failed."))
-      (candidate-validate-live! conn)
-      (taskly-db conn path))))
-
-(define (with-planning path proc #:read-only? [read-only? #f])
-  (assert-offline-file path)
+;; The session owns both SQLite and any optional lease. Preserve the
+;; legacy formatter, but never expose a writable connection to it.
+(define (with-planning path proc #:read-only? [read-only? #f]
+                       #:on-open-error [on-open-error raise])
   (define s
-    (with-handlers ([exn:fail? (lambda (e) (db-fail (exn-message e)))])
-      (open-planning-session path #:read-only? read-only?)))
+    (with-handlers ([exn:fail?
+                     (lambda (e)
+                       (on-open-error
+                        (exn:fail:taskly (exn-message e)
+                                         (exn-continuation-marks e) 'database 4)))])
+      (assert-offline-file path)
+      (open-planning-session path #:read-only? read-only?
+                             #:lease-root (configured-planning-lease-root))))
   (dynamic-wind void (lambda () (proc s)) (lambda () (close-planning-session! s))))
+(define (with-offline-v6-projection raw proc on-open-error)
+  (with-planning (path->complete-path raw)
+    (lambda (s) (planning-legacy-read s proc))
+    #:read-only? #t #:on-open-error on-open-error))
+;; Copy sources are outside a session. Keep the optional lease across
+;; verification and publication, including failures.
+(define (with-copy-source source proc)
+  (define root (configured-planning-lease-root))
+  (if root
+      (let ([held (acquire-planning-lease! source root)])
+        (dynamic-wind void proc (lambda () (release-planning-lease! held))))
+      (proc)))
 (define (offline-v6-transition! raw command id [day #f])
   (with-handlers ([exn:fail:taskly? raise]
                   [exn:fail:sql? (lambda (e) (db-fail (exn-message e)))]
@@ -108,22 +108,35 @@
      (file-op (lambda () (prepare-empty-v6! path)) "prepared")]
     [(equal? method "upgrade")
      (define source (one-arg args "Upgrade requires a V5 source path."))
-     (file-op (lambda () (prepare-v6-copy! source path)) "prepared")]
+     (file-op (lambda () (with-copy-source source (lambda () (prepare-v6-copy! source path)))) "prepared")]
     [(equal? method "recover")
      (define source (one-arg args "Recover requires a V6 snapshot path."))
-     (file-op (lambda () (recover-planning-snapshot! source path)) "prepared")]
+     (file-op (lambda () (with-copy-source source (lambda () (recover-planning-snapshot! source path)))) "prepared")]
     [(equal? method "export")
      (define target (one-arg args "Export requires a new destination path."))
      (file-op (lambda ()
-                (with-planning path (lambda (s) (planning-export-snapshot! s target))))
+                (with-planning path (lambda (s) (planning-export-snapshot! s target))
+                               #:read-only? #t))
               "exported")]
     [(member method methods)
      (define args-json (payload (one-arg args "Planning method requires one JSON object.")))
      (with-planning path (lambda (s) (planning-rpc/json s method args-json))
                     #:read-only? (and (member method '("snapshot" "search" "detail")) #t))]
     [else (bad "Unknown offline planning method.")]))
+;; Explicit selection metadata is read once per invocation. It is a
+;; path hint, not an authorization or an interprocess lock; the chosen
+;; database is independently validated by the normal offline session.
+(define (resolve-selected-v6 raw)
+  (unless (and (string? raw) (not (string=? (string-trim raw) "")))
+    (bad "Expected a nonblank --selection FILE."))
+  (with-handlers ([exn:fail? (lambda (_) (db-fail "Planning selection is missing, invalid or not V6."))])
+    (define target (read-planning-selection (path->complete-path raw)))
+    (unless (and target (explicit-v6-file? (path->string target)))
+      (db-fail "Planning selection is missing, invalid or not V6."))
+    (path->string target)))
+
 (define (run-planning-cli positionals flags)
-  (unless (and (pair? positionals) (andmap (lambda (k) (memq k '(db json))) (hash-keys flags)))
+  (unless (and (pair? positionals) (andmap (lambda (k) (memq k '(db selection json))) (hash-keys flags)))
     (bad "Use planning help; legacy options are not accepted."))
   (define method (car positionals))
   (define args (cdr positionals))
@@ -132,13 +145,19 @@
      (no-args args)
      (displayln "Offline V6 planning (close Taskly and other writers first)")
      (displayln "planning init|upgrade|recover|export --db PATH [SOURCE_OR_DESTINATION]")
-     (displayln "planning METHOD JSON_OBJECT --db PATH")
+     (displayln "planning METHOD JSON_OBJECT (--db PATH | --selection FILE)")
      (displayln (string-join methods ", "))
      0]
     [else
-     (define raw (hash-ref flags 'db #f))
+     (define db-path (hash-ref flags 'db #f))
+     (define selection (hash-ref flags 'selection #f))
+     (when (and db-path selection)
+       (bad "Use either --db PATH or --selection FILE, not both."))
+     (when (and selection (not (member method methods)))
+       (bad "--selection is only supported by planning DTO methods."))
+     (define raw (if selection (resolve-selected-v6 selection) db-path))
      (unless (and (string? raw) (not (string=? (string-trim raw) "")))
-       (bad "Offline planning requires an explicit --db PATH."))
+       (bad "Offline planning requires an explicit --db PATH or --selection FILE."))
      (with-handlers ([exn:fail:taskly? raise]
                      [exn:fail:sql? (lambda (e) (db-fail (exn-message e)))]
                      [exn:fail? (lambda (e) (raise-taskly 'generic 1 (exn-message e)))])
