@@ -8,7 +8,7 @@
          racket/file
          racket/match
          racket/runtime-path
-         racket/string
+          racket/string
          racket/async-channel
          (prefix-in dto: "../racket/taskly/dto.rkt")
          (prefix-in engine: "../racket/taskly/backend.rkt")
@@ -160,11 +160,25 @@
 (define requests (make-async-channel))
 (define worker-lock (make-semaphore 1))
 (define worker (box #f))
-(define (start-business-worker!)
+(define worker-owner (box #f))
+;; A trusted host chooses this once, before the request loop starts.
+;; The existing default is unchanged. Environment variables alone never
+;; select the exclusive worker; it is still a development candidate.
+(define (start-business-worker! #:database-owner [owner 'legacy])
+  (unless (memq owner '(legacy planning))
+    (error 'taskly "Unknown database owner."))
   (call-with-semaphore
    worker-lock
    (lambda ()
+     (when (and (unbox worker) (not (eq? owner (unbox worker-owner))))
+       (error 'taskly "Database owner cannot change within a worker lifetime."))
      (unless (unbox worker)
+       (when (eq? owner 'planning)
+         ;; Freeze and validate candidate configuration without opening
+         ;; a database; retire the old engine before worker admission.
+         (candidate-enter-exclusive! candidate)
+         (engine:close_database))
+       (set-box! worker-owner owner)
        (set-box! worker
          (thread
           (lambda ()
@@ -215,6 +229,12 @@
    "start_download" engine:start_download
    "update_state" engine:update_state
    "app_info" engine:app_info))
+;; Default deny any legacy RPC in exclusive mode unless it is known
+;; not to read or mutate a task database. New RPCs require an explicit
+;; ownership decision, not an implicit legacy fallback.
+(define shared-rpcs
+  '("parse_due" "parse_quick_add" "get_settings" "set_setting" "get_setting"
+    "check_updates" "start_download" "update_state" "app_info"))
 (define (rpc/json name args)
   (define spec (rpc-spec name))
   (define arguments
@@ -227,19 +247,51 @@
                       (lambda (e)
                         (raise (exn:fail:glaze:bad-param
                                 (exn-message e) (current-continuation-marks))))])
+       (when (and (eq? (unbox worker-owner) 'planning)
+                  (not (member name shared-rpcs)))
+         (error 'taskly "Legacy database RPC unavailable in exclusive planning mode."))
        (dto->json (apply (hash-ref handlers name) arguments)
                    (hash-ref spec 'result))))))
 
 ;; The production V5 worker is reused, but its database/session is never
 ;; passed to the candidate adapter. Candidate files are host-selected.
 (define candidate (make-planning-candidate))
+;; This is an invalidation, not a data event. Only exclusive-mode
+;; successful task mutations publish it; legacy candidate verification
+;; does not wake a V5 workspace. Native delivery is best effort.
+(define planning-change-handler (box void))
+(provide set-planning-change-handler!)
+(define (set-planning-change-handler! handler)
+  (unless (and (procedure? handler) (procedure-arity-includes? handler 0))
+    (error 'planning "Expected zero-argument change handler."))
+  (set-box! planning-change-handler handler))
+(define planning-mutations
+  '("create" "quick-capture" "save" "complete" "reopen" "focus"
+    "create-project" "update-project" "delete-project" "reorder"
+    "delete-with-undo" "undo-delete" "delete"))
+(define (notify-planning-change!)
+  (with-handlers ([exn:fail? (lambda (_) (log-error "Could not publish planning change."))])
+    ((unbox planning-change-handler))))
 (define (planning-candidate/json method args)
   (on-business-worker
    (lambda ()
      (with-handlers ([exn:fail? (lambda (e)
                                  (raise (exn:fail:glaze:bad-param
                                          (exn-message e) (current-continuation-marks))))])
-       (candidate-dispatch! candidate method args)))))
+       (when (and (equal? method "startup-activate")
+                  (not (eq? (unbox worker-owner) 'planning)))
+         (error 'planning "Validated startup requires an exclusive planning worker."))
+       (if (equal? method "owner-status")
+           (begin
+             (unless (and (hash? args) (zero? (hash-count args)))
+               (error 'planning "Owner status takes no arguments."))
+             ;; Ownership is immutable and contains no filesystem paths.
+             (hasheq 'owner (symbol->string (unbox worker-owner))))
+           (let ([result (candidate-dispatch! candidate method args)])
+             (when (and (eq? (unbox worker-owner) 'planning)
+                        (member method planning-mutations))
+               (notify-planning-change!))
+             result))))))
 (define (close-planning-candidate!)
   (when (unbox worker)
     (on-business-worker (lambda () (candidate-close! candidate)))))

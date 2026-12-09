@@ -2,7 +2,10 @@
 (require rackunit racket/file
          "../taskly/paths.rkt" "../taskly/config.rkt"
          "../taskly/planning-selection-file.rkt"
-         "../taskly/planning-startup.rkt")
+         "../taskly/planning-startup.rkt"
+         "../taskly/planning-manager.rkt"
+         "../taskly/planning-snapshot-file.rkt"
+         "../taskly/db.rkt")
 
 (define root (make-temporary-file "taskly-startup-~a" 'directory))
 (dynamic-wind
@@ -59,3 +62,85 @@
      (expect 'legacy-invalid #f)
      (check-false (file-exists? missing))))
  (lambda () (delete-directory/files root)))
+
+;; Exercise actual startup binding, not just filesystem discovery.
+(define activation-root (make-temporary-file "taskly-startup-activation-~a" 'directory))
+(dynamic-wind
+ void
+ (lambda ()
+   (parameterize ([current-taskly-home activation-root])
+     (define metadata (build-path activation-root "selection.json"))
+     (define locks (build-path activation-root "locks"))
+     (define selected (build-path activation-root "selected.sqlite"))
+     (define legacy (default-database-path))
+     (define m (make-planning-manager #:selection-file metadata #:lease-root locks))
+     (define blocker (make-planning-manager #:lease-root locks))
+     (define (startup) (planning-manager-startup! m))
+     (define (expect mode generation)
+       (check-equal? (startup) (planning-startup-outcome mode generation)))
+     (define (write-file path value)
+       (call-with-output-file path #:exists 'truncate/replace
+         (lambda (out) (display value out))))
+     (define (unbound?)
+       (check-false (planning-selection-path (planning-manager-state m))))
+     (dynamic-wind
+      void
+      (lambda ()
+        (expect 'fresh 0)
+        (unbound?)
+        (check-false (directory-exists? (taskly-directory)))
+        (check-false (directory-exists? locks))
+        (make-directory* (taskly-directory))
+        (close-taskly-db (create-taskly-db legacy))
+        (define legacy-bytes (file->bytes legacy))
+        (expect 'legacy-present 0)
+        (unbound?)
+        (check-false (directory-exists? locks))
+        (write-file metadata "invalid metadata")
+        (expect 'selection-invalid 0)
+        (unbound?)
+        (check-equal? (file->string metadata) "invalid metadata")
+        (delete-file metadata)
+        ;; A selected V5 file is not permission to activate or migrate.
+        (write-planning-selection! metadata legacy)
+        (define v5-selection (file->bytes metadata))
+        (expect 'selection-unavailable 0)
+        (unbound?)
+        (check-equal? (file->bytes metadata) v5-selection)
+        (check-equal? (file->bytes legacy) legacy-bytes)
+        (prepare-empty-v6! selected)
+        (write-planning-selection! metadata selected)
+        ;; Keep noncanonical but valid formatting, proving restore never
+        ;; republishes metadata even on a successful activation.
+        (call-with-output-file metadata #:exists 'append
+          (lambda (out) (display "  \n" out)))
+        (define saved (file->bytes metadata))
+        (planning-manager-activate! blocker selected)
+        (expect 'selection-unavailable 0)
+        (unbound?)
+        (check-equal? (file->bytes metadata) saved)
+        (planning-manager-close! blocker)
+        (expect 'active 1)
+        (expect 'active 1)
+        (check-equal? (file->bytes metadata) saved)
+        (check-equal? (planning-selection-path (planning-manager-state m)) selected)
+        (check-equal? (hash-ref
+                       (planning-manager-dispatch! m 1 "snapshot"
+                         (hasheq 'day "2026-12-07" 'view "all" 'project 'null))
+                       'tasks) '())
+        (planning-manager-close! m)
+        (check-exn exn:fail? (lambda ()
+                              (planning-manager-dispatch! m 1 "snapshot"
+                                (hasheq 'day "2026-12-07" 'view "all" 'project 'null))))
+        (expect 'active 3)
+        (check-equal? (file->bytes metadata) saved)
+        (planning-manager-close! m)
+        (delete-file selected)
+        (expect 'selection-missing 4)
+        (unbound?)
+        (check-false (file-exists? selected))
+        (check-equal? (file->bytes metadata) saved)
+        (check-equal? (file->bytes legacy) legacy-bytes)
+        (check-false (file-exists? (config-file-path))))
+      (lambda () (planning-manager-close! blocker) (planning-manager-close! m)))))
+ (lambda () (delete-directory/files activation-root)))

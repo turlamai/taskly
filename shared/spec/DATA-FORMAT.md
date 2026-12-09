@@ -339,3 +339,83 @@ host lifetime; changing either requires restart, and cleanup remains
 available even when configuration changes. No path is exposed on the wire.
 This does not qualify production concurrent access or selection-file
 coordination.
+
+### Validated startup activation candidate
+
+The host-neutral planning manager also offers a path-free startup outcome
+(mode and generation). Under the manager lock, an existing active session
+returns active without rebinding; an empty manager discovers the persisted
+selection and attempts validated V6 restore only for selection-present.
+Failure to acquire its lease, open it or validate it returns
+selection-unavailable, not active and not legacy fallback. Other discovery
+modes are retained. Retry is explicit; a failed attempt does not advance
+generation. Restore checks that the selection still names the observed
+target before binding, but does not rewrite selection metadata. A normal
+explicit selection continues to use the existing publication commit point.
+This is not cross-process selection-file serialization. No startup outcome
+opens a V5 database or creates a new one. The production host still needs
+to choose exactly one route owner and coordinate the legacy service before
+enabling this path. The existing development carrier and production startup
+remain unchanged.
+
+### Exclusive business worker candidate
+
+A trusted host may explicitly construct the existing persistent business
+worker with database-owner planning instead of its default legacy owner.
+This development-only constructor requires TASKLY_E2E=1, an absolute
+persistent selection path, no explicit candidate database override, and
+an absolute private local lease root. It freezes selection and lease
+configuration before accepting requests, retires the V5 service and fixes
+ownership for the worker lifetime. A legacy database RPC is denied by
+default in planning mode; only the shared parser, preference, version and
+desktop-update RPCs remain allowed. The existing planning route accepts
+startup-activate with an empty object only on this exclusive worker and
+returns the path-free validated startup mode and generation. Missing,
+invalid or busy selections never reopen V5. The default desktop entry
+point still constructs the legacy worker; environment configuration alone
+cannot switch it. Existing development candidate testing stays available
+on the legacy worker but cannot invoke the exclusive startup method.
+No schema or production default changes are made by this candidate.
+
+The trusted desktop start-engine! constructor forwards database-owner
+explicitly; the production module still uses its legacy default. The
+existing candidate route exposes path-free owner-status, not a mode change.
+An exclusive candidate rejects any later explicit path override or changed,
+missing or invalid selection/lease configuration on all data and native
+file operations. Closing remains unconditional. Its ordinary status is
+read-only with respect to binding; startup-activate is the sole automatic
+restore entry, and an explicit native selection remains possible. Legacy
+development status retains its existing activation semantics. The normal
+frontend boot, separate quick-capture window, reminders and change-event
+handling still require production V6 integration and real-window checks.
+
+The shared TypeScript startup client queries owner-status before choosing a
+boot path. Only an exact legacy owner response permits legacy boot. A planning
+owner invokes startup-activate, whose validated mode and safe integer
+generation are returned to the caller; active requires a positive generation.
+Unknown modes, unexpected fields, invalid generations and transport errors are
+rejected, never interpreted as legacy or as an active database. Repeated
+activation is an explicit caller decision. This shared client does not select
+an owner, create a database, change the production default or implement the
+recovery screen. Frontend startup integration still needs the complete
+recovery journey and native-window acceptance.
+
+### Quick capture and cross-window invalidation candidate
+
+The generation-bound quick-capture method accepts only a text field. It uses
+the existing shared quick-add command extractor and date parser. Plain text
+captures to Inbox with no project. An explicit recognized date/time command
+creates an Anytime task with a deadline and optional HH:mm reminder (no
+start date); both are inserted in the same existing transaction. Invalid
+recognized commands and empty titles fail without creating a task. No new
+date grammar, inherited V5 default-list preference, or path argument is
+introduced. The TypeScript client exposes quickCapture for a bound generation.
+
+The exclusive worker emits the existing path-free changed invalidation after
+a successful task/project mutation, including quick capture. Reads, startup
+status, failed mutations and legacy-worker candidate calls do not publish.
+Successful no-op mutations may conservatively invalidate. Delivery failure is
+logged, not returned as a failed database commit; consumers must refetch, not
+replay the write. The Glaze host uses its existing event bus for this signal.
+Native popup and workspace subscriptions still require UI integration and
+real-window tests. No default production behavior is switched here.

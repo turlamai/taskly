@@ -18,6 +18,9 @@
 (define root (make-temporary-file "taskly-adapter-~a" 'directory))
 (current-taskly-home root)
 (start-business-worker!)
+(check-equal? (planning-candidate/json "owner-status" (hasheq)) (hasheq 'owner "legacy"))
+(check-exn exn:fail:glaze:bad-param?
+           (lambda () (planning-candidate/json "startup-activate" (hasheq))))
 
 
 ;; The adapter surface must equal the schema surface (the python gate

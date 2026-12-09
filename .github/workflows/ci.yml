@@ -69,6 +69,8 @@ jobs:
         run: node --test design/prototype/planning-rules.test.cjs
       - name: Planning workspace generation isolation
         run: node --experimental-strip-types --test packages/core/tests/planning-generation.test.mjs
+      - name: Planning startup ownership contract
+        run: node --experimental-strip-types --test packages/core/tests/planning-startup.test.mjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend
@@ -157,6 +159,8 @@ jobs:
         run: racket backend/tests/adapter-test.rkt
       - name: Planning candidate host regression tests
         run: racket backend/tests/planning-candidate-test.rkt
+      - name: Exclusive planning worker regression tests
+        run: racket backend/tests/planning-exclusive-worker-test.rkt
       - name: Planning lease subprocess and session lifecycle tests
         run: raco test racket/tests/planning-lease-test.rkt
       - name: Glaze schema baseline is compatible

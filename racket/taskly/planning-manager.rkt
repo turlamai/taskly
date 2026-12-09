@@ -3,14 +3,18 @@
 ;; V5 configuration changes. One manager owns one active session.
 (require racket/file racket/path "planning-session.rkt" "planning-wire.rkt" "errors.rkt"
          "planning-selection-file.rkt" "planning-snapshot-file.rkt"
-         "planning-lease.rkt")
+         "planning-lease.rkt" "planning-startup.rkt")
 (provide make-planning-manager planning-manager-state
          planning-manager-activate! planning-manager-restore! planning-manager-close! planning-manager-dispatch!
          planning-manager-export-snapshot! planning-manager-prepare-copy!
          planning-manager-select! planning-manager-prepare-new!
-         (struct-out planning-selection))
+         planning-manager-startup!
+         (struct-out planning-selection)
+         (struct-out planning-startup-outcome))
 
 (struct planning-selection (path generation) #:transparent)
+;; Host-neutral, path-free outcome for the future production coordinator.
+(struct planning-startup-outcome (mode generation) #:transparent)
 (struct manager (lock session path identity generation selection-file lease-root) #:mutable)
 (define (make-planning-manager #:selection-file [file #f] #:lease-root [root #f])
   ;; The trusted host must choose the same private local root as other
@@ -27,7 +31,7 @@
 ;; Caller holds manager lock. Persistence is the commit point: a failed
 ;; open or selection write closes only the candidate and leaves the old
 ;; selection/generation available. After publication, retire the old session.
-(define (activate-locked! m path)
+(define (activate-locked! m path #:restore? [restore? #f])
   (define target (path->complete-path path))
   (unless (file-exists? target) (fail "Planning candidate does not exist."))
   (define identity (file-or-directory-identity target))
@@ -41,7 +45,12 @@
                         (close-planning-session! next)
                         (raise e))])
        (when (manager-selection-file m)
-         (write-planning-selection! (manager-selection-file m) target)))
+         (if restore?
+             ;; Startup is not a selection change. Validate that the
+             ;; observed choice still matches, but never rewrite it.
+             (unless (equal? (read-planning-selection (manager-selection-file m)) target)
+               (fail "Planning selection changed during restore."))
+             (write-planning-selection! (manager-selection-file m) target))))
      (define previous (manager-session m))
      (set-manager-session! m next)
      (set-manager-path! m target)
@@ -63,7 +72,29 @@
       (when (manager-session m) (fail "Planning manager is already active."))
       (unless (manager-selection-file m) (fail "No planning selection file configured."))
       (define path (read-planning-selection (manager-selection-file m)))
-      (if path (activate-locked! m path) (selection m)))))
+      (if path (activate-locked! m path #:restore? #t) (selection m)))))
+
+;; Distinguish a present path from a successfully bound session. Discover
+;; and attempt restore under the same manager lock. No legacy database
+;; is opened here and no new database is created on any recovery outcome.
+(define (planning-manager-startup! m)
+  (locked m
+    (lambda ()
+      (define (outcome mode)
+        (planning-startup-outcome mode (manager-generation m)))
+      (unless (manager-selection-file m)
+        (fail "No planning selection file configured."))
+      (cond
+        [(manager-session m) (outcome 'active)]
+        [else
+         (define discovered
+           (discover-planning-startup (manager-selection-file m)))
+         (case (planning-startup-mode discovered)
+           [(selection-present)
+            (with-handlers ([exn:fail? (lambda (_) (outcome 'selection-unavailable))])
+              (activate-locked! m (planning-startup-path discovered) #:restore? #t)
+              (outcome 'active))]
+           [else (outcome (planning-startup-mode discovered))])]))))
 
 (define (planning-manager-close! m)
   (locked m
