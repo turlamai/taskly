@@ -462,18 +462,33 @@
 
 ;; The global-hotkey quick-capture popup: a second, small web window on
 ;; the same page (#capture route), same backend, same engine.
-(define (host-open-capture!)
+(define (host-open-capture! #:planning? [planning? #f] #:e2e-mode [mode #f])
+  ;; The normal OS hotkey still opens the released V5 popup. Verifier
+  ;; modes are strictly gated and open the final URL once, rather than
+  ;; navigating a second time while GTK may still be creating the view.
+  (when (or planning? mode) (require-e2e!))
+  (when (and mode (not (and planning? (member mode '("commit" "unbound")))))
+    (bad-param "Invalid planning popup verifier mode."))
   (with-host-app
    (lambda ()
      (define wv (unbox capture-wv))
-     (if (and wv (not (webview-closed? wv)))
-         (webview-focus! wv)
-         (let ([w (open-app-window (string-append (unbox base-url) "#capture")
+     (cond
+       [(and wv (not (webview-closed? wv)))
+        (when mode (error 'host-open-capture! "Previous capture window remains open."))
+        (webview-focus! wv)
+        wv]
+       [else
+        (define route
+          (cond [mode (string-append "?planning-capture-e2e=" mode "#planning-capture")]
+                [planning? "#planning-capture"]
+                [else "#capture"]))
+        (define w (open-app-window (string-append (unbox base-url) route)
                                    #:title "Taskly Quick Add"
                                    #:width 620
                                    #:height 150
-                                   #:on-close (lambda () (set-box! capture-wv #f)))])
-           (set-box! capture-wv w))))))
+                                   #:on-close (lambda () (set-box! capture-wv #f))))
+        (unless (webview-closed? w) (set-box! capture-wv w))
+        w]))))
 
 (define (host-capture-window) (unbox capture-wv))
 

@@ -24,11 +24,19 @@
          racket/runtime-path
          racket/string
          "backend/main.rkt"
+         (only-in "backend/business-api.rkt" close-planning-candidate!)
+         (only-in "racket/taskly/config.rkt" write-config!)
          "racket/taskly/paths.rkt"
          "racket/taskly/updater.rkt") ; current-update-base-url test seam
 
 (define-runtime-path frontend-dist "apps/desktop/dist")
 (define-runtime-path evidence-dir ".glaze/verify")
+
+;; Flush checkpoints immediately: a native runtime abort may otherwise
+;; lose buffered stdout and hide the last operation from CI.
+(define (checkpoint fmt . args)
+  (apply printf (string-append "[verify:stage] " fmt "\n") args)
+  (flush-output (current-output-port)))
 
 ;; Isolation: the verifier never touches the real ~/.taskly — the serve
 ;; thread inherits this parameter (same pattern as the wire tests).
@@ -179,6 +187,7 @@
      ;; Quick-capture popup: second real window on the #capture route.
      (post-json url "api/rpc/open_database"
                 (hasheq 'path (path->string (build-path db-folder "taskly.sqlite"))))
+     (checkpoint "legacy capture: open")
      (host-open-capture!)
      (define cap-wv (host-capture-window))
      (define cap-deadline (+ (current-inexact-milliseconds) 15000))
@@ -188,6 +197,7 @@
            [(and cap-wv (equal? (webview-title cap-wv) "Taskly Capture Ready")) #t]
            [(>= (current-inexact-milliseconds) cap-deadline) #f]
            [else (sleep 0.1) (loop)])))
+     (checkpoint "legacy capture: ready=~a; screenshot" cap-loaded?)
      (define cap-shot (and cap-wv (webview-capture! cap-wv)))
      (define saved-cap-shot
        (cond
@@ -197,6 +207,7 @@
           (copy-file cap-shot dest #:exists-ok? #t)
           dest]
          [else #f]))
+     (checkpoint "legacy capture: close")
      (define cap-done (post-json url "api/host/capture_done" (hasheq)))
      (sleep 0.8)
      (define cap-closed? (and cap-wv (webview-closed? cap-wv)))
@@ -204,6 +215,7 @@
      ;; Same real window, fresh document load on the #e2e route (a bare
      ;; hash change would not re-run the page); the host gate is open only
      ;; because this verifier sets TASKLY_E2E=1 (production pages inert).
+     (checkpoint "legacy capture: closed=~a; navigate legacy journeys" cap-closed?)
      (webview-navigate wv (string-append url "?e2e=1#e2e"))
      (define e2e-deadline (+ (current-inexact-milliseconds) 180000))
      (define e2e-reports
@@ -238,6 +250,9 @@
      ;; Run the candidate journey in the real embedded WebView, through
      ;; the actual page handlers and Glaze HTTP carrier. Keep all existing
      ;; production-window verdicts and evidence.
+     (define visible-backup (build-path (current-taskly-home) "planning-visible-backup.sqlite"))
+     (stage-planning-pick! url visible-backup visible-backup)
+     (checkpoint "navigate planning journeys")
      (webview-navigate wv (string-append url "?planning-e2e=1#planning"))
      (define planning-deadline (+ (current-inexact-milliseconds) 120000))
      (define planning-reports
@@ -263,6 +278,7 @@
      (define export-binding (post-json url "api/host/planning_candidate"
                                       (hasheq 'method "status" 'args (hasheq))))
      (define export-generation (and (hash? export-binding) (hash-ref export-binding 'generation #f)))
+     (checkpoint "export: begin")
      (define export-ok?
        (and (exact-nonnegative-integer? export-generation)
             (let ()
@@ -290,6 +306,7 @@
                      (define collision (export-request export-generation (hasheq)))
                      (and (hash? collision) (hash-has-key? collision 'error)
                           (equal? bytes (file->bytes export-target))))))))
+     (checkpoint "copy: begin")
      (define copy-ok?
        (and export-ok?
             (let ()
@@ -335,6 +352,7 @@
               (copy-file planning-shot dest #:exists-ok? #t)
               dest)))
      ;; Select the recovered file after capturing the original workspace.
+     (checkpoint "selection: begin")
      (define selection-ok?
        (and copy-ok?
             (let ()
@@ -358,6 +376,7 @@
                    (equal? recovered (read-planning-selection candidate-selection))))))
      ;; Native first-run preparation: retain the current selection,
      ;; and prove cancellation, collision and stale payload guards.
+     (checkpoint "new: begin")
      (define new-ok?
        (and selection-ok?
             (let ()
@@ -402,6 +421,211 @@
                      (and (error-result? (request generation (hasheq)))
                           (equal? bytes (file->bytes fresh))))
                    (unchanged?)))))
+     ;; Extend the carrier checks with independent visible actions in
+     ;; the real WebView. Each phase has one staged native operation and
+     ;; a bounded report wait; the selection phase must survive reload.
+     (checkpoint "visible-copies: begin")
+     (define visible-copies-ok?
+       (and selection-ok?
+            (let ()
+              (define active (build-path (current-taskly-home) "planning-recovered.sqlite"))
+              (define source (build-path (current-taskly-home) "planning-export.sqlite"))
+              (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
+              (define recovered (build-path (current-taskly-home) "planning-ui-recovered.sqlite"))
+              (define upgraded (build-path (current-taskly-home) "planning-ui-upgraded.sqlite"))
+              (define fresh (build-path (current-taskly-home) "planning-ui-fresh.sqlite"))
+              (define source-bytes (file->bytes source))
+              (define legacy-bytes (file->bytes legacy))
+              (define binding (post-json url "api/host/planning_candidate"
+                                         (hasheq 'method "status" 'args (hasheq))))
+              (define generation (and (hash? binding) (hash-ref binding 'generation #f)))
+              (define (phase mode source target)
+                (if (equal? mode "new-cancel")
+                    (let ([staged (post-json url "api/host/e2e_fs"
+                                            (hasheq 'op "stage_pick_cancel" 'path "" 'data ""))])
+                      (unless (and (hash? staged) (eq? #t (hash-ref staged 'exists #f)))
+                        (error 'verify "Could not stage creation cancellation.")))
+                    (stage-planning-pick! url source target))
+                (webview-navigate wv
+                  (string-append url "?planning-db-e2e=" mode
+                                 "&planning-db-generation=" (number->string generation) "#planning"))
+                (define id (string-append "planning-database-ui-" mode))
+                (define until (+ (current-inexact-milliseconds) 30000))
+                (let loop ()
+                  (define state (post-json url "api/host/e2e" (hasheq)))
+                  (define reports (and (hash? state) (hash-ref state 'reports '())))
+                  (define report
+                    (and (list? reports)
+                         (for/first ([r (in-list reports)]
+                                     #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
+                  (cond
+                    [report
+                     (printf "[verify:planning] ~a ok=~a ~a\n" id (hash-ref report 'ok #f)
+                             (hash-ref report 'detail ""))
+                     (eq? #t (hash-ref report 'ok #f))]
+                    [(>= (current-inexact-milliseconds) until) #f]
+                    [else (sleep 0.25) (loop)])))
+              (define (verified? path empty?)
+                (and (file-exists? path)
+                     (let ([conn (sqlite3-connect #:database path #:mode 'read-only)])
+                       (dynamic-wind void
+                         (lambda ()
+                           (and (= 6 (query-value conn "PRAGMA user_version"))
+                                (equal? '("ok") (query-list conn "PRAGMA integrity_check"))
+                                (if empty?
+                                    (= 0 (query-value conn "SELECT count(*) FROM tasks"))
+                                    (> (query-value conn "SELECT count(*) FROM tasks") 0))))
+                         (lambda () (disconnect conn))))))
+              (and (exact-positive-integer? generation)
+                   (phase "recover" source recovered)
+                   (verified? recovered #f)
+                   (equal? source-bytes (file->bytes source))
+                   (equal? active (read-planning-selection candidate-selection))
+                   (phase "upgrade" legacy upgraded)
+                   (verified? upgraded #t)
+                   (equal? legacy-bytes (file->bytes legacy))
+                   (equal? active (read-planning-selection candidate-selection))
+                   (equal? binding
+                           (post-json url "api/host/planning_candidate"
+                                      (hasheq 'method "status" 'args (hasheq))))
+                   (phase "new-cancel" #f #f)
+                   (not (file-exists? fresh))
+                   (equal? active (read-planning-selection candidate-selection))
+                   (phase "new" fresh #f)
+                   (verified? fresh #t)
+                   (equal? active (read-planning-selection candidate-selection))
+                   (phase "select" fresh #f)
+                   (equal? fresh (read-planning-selection candidate-selection))
+                   ;; Independently read the new database after the UI
+                   ;; captures its first project-free Inbox task.
+                   (let ([conn (sqlite3-connect #:database fresh #:mode 'read-only)])
+                     (dynamic-wind void
+                       (lambda ()
+                         (and (= 0 (query-value conn "SELECT count(*) FROM lists"))
+                              (= 1 (query-value conn "SELECT count(*) FROM tasks"))
+                              (= 1 (query-value conn
+                                     "SELECT count(*) FROM tasks t JOIN task_plans p ON p.task_id=t.id WHERE t.list_id IS NULL AND t.text=? AND p.schedule='inbox'"
+                                     "First task in fresh database"))))
+                       (lambda () (disconnect conn))))
+                   (let ([next (post-json url "api/host/planning_candidate"
+                                          (hasheq 'method "status" 'args (hasheq)))]
+                         [old (post-json url "api/host/planning_candidate"
+                                         (hasheq 'method "snapshot"
+                                                 'args (hasheq 'generation generation
+                                                               'payload (hasheq 'day "2026-12-03"
+                                                                                'view "all" 'project 'null))))])
+                     (and (hash? next) (> (hash-ref next 'generation -1) generation)
+                          (hash? old) (hash-has-key? old 'error)))))))
+     ;; Open the actual second native window, not a simulated popup in
+     ;; the main DOM. Its route remains explicitly candidate-only.
+     (define (planning-popup-phase mode)
+       (checkpoint "planning popup ~a: opening final URL" mode)
+       (define popup (host-open-capture! #:planning? #t #:e2e-mode mode))
+       (checkpoint "planning popup ~a: handle acquired" mode)
+       (and popup
+            (let ()
+              (define id (string-append "planning-popup-" mode))
+              (define deadline (+ (current-inexact-milliseconds) 30000))
+              (let loop ()
+                (define state (post-json url "api/host/e2e" (hasheq)))
+                (define reports (and (hash? state) (hash-ref state 'reports '())))
+                (define report (and (list? reports)
+                                    (for/first ([r (in-list reports)]
+                                                #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
+                (cond
+                  [(and report (not (hash-ref report 'ok #f)))
+                   (checkpoint "planning popup ~a: failed report ~v" mode report)
+                   #f]
+                  [(and report (webview-closed? popup))
+                   (checkpoint "planning popup ~a: report passed and window closed" mode)
+                   #t]
+                  [(>= (current-inexact-milliseconds) deadline)
+                   (checkpoint "planning popup ~a: timeout, report=~v" mode report)
+                   (unless (webview-closed? popup) (webview-close popup))
+                   #f]
+                  [else (sleep 0.25) (loop)])))))
+     (checkpoint "popup-ui: begin")
+     (define popup-ui-ok?
+       (and visible-copies-ok?
+            (let ()
+              (define binding (post-json url "api/host/planning_candidate" (hasheq 'method "status" 'args (hasheq))))
+              (define generation (and (hash? binding) (hash-ref binding 'generation #f)))
+              (define (snapshot)
+                (post-json url "api/host/planning_candidate"
+                           (hasheq 'method "snapshot" 'args (hasheq 'generation generation
+                             'payload (hasheq 'day "2026-12-03" 'view "all" 'project 'null)))))
+              (and (exact-positive-integer? generation)
+                   (planning-popup-phase "commit")
+                   (let ([after (snapshot)])
+                     (and (hash? after)
+                          (= 2 (length (hash-ref after 'tasks '())))
+                          (= 1 (length (filter (lambda (t)
+                                 (and (equal? (hash-ref t 'title #f) "Planning popup capture")
+                                      (eq? (hash-ref t 'project #f) 'null)
+                                      (equal? (hash-ref (hash-ref t 'plan (hasheq)) 'schedule #f) "inbox")))
+                               (hash-ref after 'tasks '()))))))
+                   (begin (close-planning-candidate!) (planning-popup-phase "unbound"))
+                   ;; A saved path still exists, but popup must not restore it.
+                   (let ([state (post-json url "api/host/planning_candidate"
+                                          (hasheq 'method "selection-status" 'args (hasheq)))])
+                     (and (hash? state) (eq? #f (hash-ref state 'selected #t))))
+                   (let ([path (read-planning-selection candidate-selection)])
+                     (and path (file-exists? path)))))))
+     ;; Verify unbound startup through actual document navigation. The
+     ;; verifier owns this temporary home; never edit a user's config.
+     (checkpoint "startup-ui: begin")
+     (define startup-ui-ok?
+       (and visible-copies-ok?
+            (let ()
+              (close-planning-candidate!)
+              (define missing (build-path (current-taskly-home) "planning-startup-missing.sqlite"))
+              (define legacy (build-path (current-taskly-home) "planning-legacy.sqlite"))
+              (define legacy-bytes (file->bytes legacy))
+              (define (phase mode)
+                (webview-navigate wv (string-append url "?planning-startup-e2e=" mode "#planning"))
+                (define id (string-append "planning-startup-" mode))
+                (define until (+ (current-inexact-milliseconds) 30000))
+                (let loop ()
+                  (define state (post-json url "api/host/e2e" (hasheq)))
+                  (define reports (and (hash? state) (hash-ref state 'reports '())))
+                  (define report (and (list? reports)
+                                      (for/first ([r (in-list reports)]
+                                                  #:when (and (hash? r) (equal? (hash-ref r 'id "") id))) r)))
+                  (cond
+                    [report
+                     (printf "[verify:planning] ~a ok=~a ~a\n" id (hash-ref report 'ok #f) (hash-ref report 'detail ""))
+                     (eq? #t (hash-ref report 'ok #f))]
+                    [(>= (current-inexact-milliseconds) until) #f]
+                    [else (sleep 0.25) (loop)])))
+              ;; Write a valid metadata record referencing a file that is
+              ;; deliberately absent. The metadata writer accepts only
+              ;; existing database identity when replacing, so use an
+              ;; isolated fixture JSON, never the production writer.
+              (call-with-output-file candidate-selection #:exists 'truncate/replace
+                (lambda (out)
+                  (write-json (hasheq 'format "taskly-planning-selection" 'version 1
+                                     'path (path->string missing)) out)))
+              (define missing-bytes (file->bytes candidate-selection))
+              (and (phase "selection-missing")
+                   (equal? missing-bytes (file->bytes candidate-selection))
+                   (not (file-exists? missing))
+                   (begin
+                     (call-with-output-file candidate-selection #:exists 'truncate/replace
+                       (lambda (out) (display "invalid selection fixture" out)))
+                     (and (phase "selection-invalid")
+                          (equal? "invalid selection fixture" (file->string candidate-selection))))
+                   (begin
+                     (delete-file candidate-selection)
+                     (write-config! (hash "last-db-path" (path->string legacy)))
+                     (phase "legacy-present"))
+                   (equal? legacy-bytes (file->bytes legacy))
+                   (not (file-exists? candidate-selection))
+                   (begin
+                     (write-config! (hash "last-db-path" (path->string missing)))
+                     (phase "legacy-missing"))
+                   (not (file-exists? missing))
+                   (not (file-exists? candidate-selection))
+                   (equal? legacy-bytes (file->bytes legacy))))))
      (set! verdicts
            (list (cons 'page-loaded loaded?)
                  (cons 'url url-ok?)
@@ -475,14 +699,30 @@
                  (cons 'planning-order (planning-ok? "planning-order"))
                  (cons 'planning-cancel (planning-ok? "planning-cancel"))
                  (cons 'planning-done (planning-ok? "planning-done"))
+                 (cons 'planning-preferences (planning-ok? "planning-preferences"))
+                 (cons 'planning-visible-export
+                       (and (planning-ok? "planning-database-export")
+                            (file-exists? visible-backup)
+                            (let ([conn (sqlite3-connect #:database visible-backup #:mode 'read-only)])
+                              (dynamic-wind void
+                                (lambda () (and (= 6 (query-value conn "PRAGMA user_version"))
+                                                (equal? '("ok") (query-list conn "PRAGMA integrity_check"))
+                                                (> (query-value conn "SELECT count(*) FROM tasks") 0)))
+                                (lambda () (disconnect conn))))))
                  (cons 'planning-native-export export-ok?)
                  (cons 'planning-native-copy copy-ok?)
                  (cons 'planning-native-selection selection-ok?)
                  (cons 'planning-native-new new-ok?)
+                 (cons 'planning-visible-copy-and-rebind visible-copies-ok?)
+                 (cons 'planning-startup-recovery-ui startup-ui-ok?)
+                 (cons 'planning-popup-ui popup-ui-ok?)
                  (cons 'planning-shot (and saved-planning-shot (> (file-size saved-planning-shot) 0)))))
+     (checkpoint "close main window")
      (webview-close wv))))
 
+(checkpoint "stop application")
 (stop)
+(checkpoint "teardown host")
 (host-teardown!)
 (for ([verdict (in-list verdicts)])
   (printf "[verify] ~a = ~a\n" (car verdict) (cdr verdict)))

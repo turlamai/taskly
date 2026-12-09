@@ -1,15 +1,16 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { createPlanningCandidate, planningCandidateStatus, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { onEngineChanged, createPlanningCandidate, planningCandidateStatus, planningSelection, type PlanningStartupMode, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
+import { createDatabaseDialog } from './planning-database';
+import { loadPlanningPreferences, createPlanningSettings, planningTr, planningIsZh } from './planning-preferences';
 
 const labels = {
   inbox:['收件箱','Inbox'], today:['今天','Today'], upcoming:['计划中','Upcoming'],
   anytime:['随时','Anytime'], someday:['某天','Someday'], logbook:['已完成','Logbook'],
   all:['全部','All'], project:['项目','Project'],
 } as const;
-const zh = navigator.language.toLowerCase().startsWith('zh');
-const tr = (a:string,b:string) => zh?a:b;
-const label = (v:PlanningView) => labels[v][zh?0:1];
+const tr=planningTr;
+const label = (v:PlanningView) => labels[v][planningIsZh()?0:1];
 const el = <K extends keyof HTMLElementTagNameMap>(tag:K, text?:string, cls?:string):HTMLElementTagNameMap[K] => {
   const x=document.createElement(tag); if(text!==undefined)x.textContent=text; if(cls)x.className=cls; return x;
 };
@@ -22,14 +23,58 @@ const field=(name:string,x:HTMLElement)=>{const l=el('label',name);l.append(x);r
 export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
+  await loadPlanningPreferences();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
+  const unavailable=async()=>{
+    type GateMode=PlanningStartupMode|'restore-error'|'unavailable';
+    const gate=el('main',undefined,'workspace');gate.id='databaseGate';
+    const heading=el('h1',tr('数据库','Database'));
+    const explanation=el('p',tr('正在检查数据库状态…','Checking database state…'));explanation.setAttribute('role','status');
+    gate.append(heading,explanation);document.body.replaceChildren(gate);
+    let mode:GateMode='unavailable';
+    try{
+      const discovery=await planningSelection.startupStatus();
+      if(discovery.available)mode=discovery.mode==='selection-present'?'restore-error':discovery.mode;
+    }catch{/* Fail closed without disclosing backend paths. */}
+    const messages:Record<GateMode,[string,string,string,string,'new'|'upgrade'|'select'|'retry']>={
+      fresh:['首次使用','Welcome to Taskly','创建新数据库，或打开已有 V6 数据库。','Create a new database or open an existing V6 database.','new'],
+      'legacy-present':['发现旧版数据库','Existing database found','请将已关闭的 V5 数据库升级为独立副本，原文件保留。','Upgrade a closed V5 database to a separate copy. The original is retained.','upgrade'],
+      'legacy-missing':['找不到旧版数据库','Previous database missing','请找回旧文件或恢复备份。不会自动创建替代数据库。','Locate the old file or restore a backup. No replacement is created automatically.','select'],
+      'legacy-invalid':['旧版配置异常','Legacy configuration unavailable','请检查旧版配置，或明确选择有效数据库。','Check the previous configuration or explicitly open a valid database.','select'],
+      'selection-missing':['找不到上次的数据库','Selected database missing','请打开有效数据库或恢复备份。不会自动创建替代数据库。','Open a valid database or restore a backup. No replacement is created automatically.','select'],
+      'selection-invalid':['数据库选择记录异常','Invalid database selection record','请在应用外修复选择记录，再重新检查。不会覆盖该记录。','Repair the selection record outside Taskly and retry. It will not be overwritten.','retry'],
+      'selection-present':['数据库验证失败','Database validation failed','原文件保留。请选择有效数据库或恢复备份。','The original is retained. Open a valid database or restore a backup.','select'],
+      'restore-error':['数据库验证失败','Database validation failed','原文件保留。请选择有效数据库或恢复备份。','The original is retained. Open a valid database or restore a backup.','select'],
+      unavailable:['数据库管理不可用','Database management unavailable','请重新检查。不会自动创建数据库。','Retry the check. No database is created automatically.','retry'],
+    };
+    const [titleZh,titleEn,bodyZh,bodyEn,action]=messages[mode];
+    heading.textContent=tr(titleZh,titleEn);explanation.textContent=tr(bodyZh,bodyEn);
+    gate.dataset.mode=mode;
+    const retry=button(tr('重新检查','Retry'),()=>location.reload(),action==='retry'?'primary-action':undefined);
+    retry.id='databaseGateRetry';
+    let manageDatabase:(()=>void)|undefined;
+    if(action==='retry')gate.append(retry);
+    else{
+      const dialog=createDatabaseDialog();
+      const manage=button(action==='new'?tr('创建新数据库','Create new database'):action==='upgrade'?tr('升级旧版数据库','Upgrade previous database'):tr('管理数据库','Manage database'),()=>void dialog.open(action),'primary-action');
+      manage.id='databaseGateOpen';gate.append(manage,retry);document.body.append(dialog.element);
+      manageDatabase=()=>void dialog.open();
+    }
+    const settings=createPlanningSettings(manageDatabase);
+    const settingsOpen=button(tr('设置','Settings'),()=>void settings.open());
+    settingsOpen.id='planningSettingsOpen';
+    gate.append(settingsOpen);document.body.append(settings.element);
+    const expected=new URLSearchParams(location.search).get('planning-startup-e2e');
+    if(expected){const {runStartupE2E}=await import('./planning-e2e');void runStartupE2E(expected);}
+  };
   let api:PlanningCandidateClient;
+  let boundGeneration:number;
   try {
     const binding=await planningCandidateStatus();
-    if(!binding.enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}
-    api=createPlanningCandidate(binding.generation);
-  }catch(e){unavailable(String(e));return;}
+    if(!binding.enabled){await unavailable();return;}
+    boundGeneration=binding.generation;
+    api=createPlanningCandidate(boundGeneration);
+  }catch{await unavailable();return;}
   let undoToken:number|null=null;
   const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;undo.id='planningUndo';
   const shell=el('main',undefined,'planning-shell'),nav=el('aside'),workspace=el('section',undefined,'workspace');
@@ -55,15 +100,23 @@ export async function bootPlanning():Promise<void>{
   const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
   const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
   nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,button(tr('＋ 新建项目','＋ New project'),()=>showProject()),el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
-  workspace.append(heading,summary,searchForm,quick,daily,filters,tasks,error,status,undo);
-  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog);
+  const database=createDatabaseDialog({api,generation:boundGeneration});
+  const databaseOpen=button(tr('数据库','Database'),()=>{if(!busy)void database.open();});
+  databaseOpen.id='databaseOpen';
+  const settings=createPlanningSettings(()=>void database.open());
+  const settingsOpen=button(tr('设置','Settings'),()=>{if(!busy&&!database.element.open)void settings.open();});
+  settingsOpen.id='planningSettingsOpen';
+  const header=el('header',undefined,'workspace-head'),headerText=el('div'),headerActions=el('div',undefined,'header-actions');
+  headerText.append(heading,summary);headerActions.append(databaseOpen,settingsOpen);header.append(headerText,headerActions);
+  workspace.append(header,searchForm,quick,daily,filters,tasks,error,status,undo);
+  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog,database.element,settings.element);
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
   async function refresh(){state=query?await api.search(day(),query):await api.snapshot(day(),view,project);render();}
   searchForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{const old=query;query=search.value.trim();try{await refresh();}catch(e){query=old;throw e;}});});
   sorting.addEventListener('change',render);
   async function run(action:()=>Promise<void>){
-    if(busy)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
+    if(busy||database.element.open||settings.element.open)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
     try{await action();}catch(e){message(e);}
     finally{busy=false;shell.removeAttribute('aria-busy');}
   }
@@ -191,5 +244,20 @@ export async function bootPlanning():Promise<void>{
   if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open)void run(refresh);});
+  const dbMode=new URLSearchParams(location.search).get('planning-db-e2e');
+  if(dbMode==='recover'||dbMode==='upgrade'||dbMode==='select'||dbMode==='new'||dbMode==='new-cancel'){
+    const { runDatabaseE2E }=await import('./planning-e2e');
+    void runDatabaseE2E(day(),api,boundGeneration,dbMode);
+  }
+  let externalChange=false;
+  const refreshExternal=()=>{
+    if(!externalChange||document.hidden||busy||detail.open||review.open||projectDialog.open||database.element.open||settings.element.open)return;
+    externalChange=false;
+    void run(refresh);
+  };
+  onEngineChanged(()=>{externalChange=true;refreshExternal();});
+  window.addEventListener('focus',()=>{externalChange=true;refreshExternal();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){externalChange=true;refreshExternal();}});
+  for(const modal of [detail,review,projectDialog,database.element,settings.element])modal.addEventListener('close',refreshExternal);
+  shell.addEventListener('pointerup',refreshExternal);
 }
