@@ -579,3 +579,21 @@ restart fails. Settings remain available while unbound; language and theme
 reuse the shared preferences RPCs. Refresh defers while either modal is open.
 The normal production startup remains legacy; family visual qualification
 and additional first-run/recovery real-window journeys remain required.
+
+### Exclusive recovery real-window qualification
+
+The additional required recovery-window suite starts with malformed saved
+selection in an isolated home. The visible canvas offers retry only, and
+the verifier checks metadata bytes before simulating external repair.
+Fresh startup permits a cancelled picker and creation of an empty V6
+file without binding; explicit Open requires document reload. Exercise
+Inbox capture, snapshot export, existing-target refusal, recovery to a
+new file, V5 upgrade to a separate V6 copy, and a second explicit Open.
+Verify both source files remain byte-identical, prepared files pass
+SQLite schema/integrity checks, selection does not change during copy,
+the restored snapshot lacks a later task, and a stale generation cannot
+write. This suite retains the explicit recovery test query across reload
+only to coordinate phases through the existing host-gated reports; normal
+pages remain inert. Native picker results are staged via the existing
+test seam, not actual OS dialog automation. HTTP carrier and visual
+qualification limitations remain as above.

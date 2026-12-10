@@ -57,6 +57,8 @@ export function createDatabaseDialog(binding?: Binding) {
     // acceptance journey again just because the user selected a database.
     const url=new URL(location.href);
     for(const key of ['planning-e2e','exclusive-e2e','planning-db-e2e','planning-startup-e2e'])url.searchParams.delete(key);
+    // The separate host-gated recovery verifier deliberately retains its
+    // recovery-e2e query: host reports select the next phase after reload.
     restarting=true;
     try {
       // A same-URL hash navigation is not a reliable document restart.

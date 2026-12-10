@@ -46,6 +46,9 @@ export async function bootPlanning():Promise<void>{
     const settings=createPlanningSettings(manage);
     const settingsOpen=button(tr('设置','Settings'),()=>void settings.open());
     settingsOpen.id='planningSettingsOpen';gate.append(settingsOpen);document.body.append(settings.element);
+    if(new URLSearchParams(location.search).get('recovery-e2e')==='1'){
+      void import('./planning-recovery-e2e').then(({runRecoveryE2E})=>runRecoveryE2E(day()));
+    }
   }
   let api:PlanningCandidateClient;
   let boundGeneration:number;
@@ -260,7 +263,9 @@ export async function bootPlanning():Promise<void>{
   };
   window.addEventListener('pagehide',pageHide);
   await run(refresh);
-  if(new URLSearchParams(location.search).get('exclusive-e2e')==='1'){
+  if(new URLSearchParams(location.search).get('recovery-e2e')==='1'){
+    const {runRecoveryE2E}=await import('./planning-recovery-e2e');void runRecoveryE2E(day(),api);
+  }else if(new URLSearchParams(location.search).get('exclusive-e2e')==='1'){
     const { runExclusiveWorkspaceE2E }=await import('./planning-exclusive-e2e');void runExclusiveWorkspaceE2E(day(),api);
   }else if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
