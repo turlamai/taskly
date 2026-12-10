@@ -75,3 +75,13 @@ body.planning { display:block; padding:0; background:var(--bg); color:var(--ink)
 .planning #reviewBody section {padding:12px 0;border-bottom:1px solid var(--divider);}
 .planning #reviewBody h3 {font-size:14px;color:var(--ink2);}
 .planning .review-task {display:block;width:100%;overflow-wrap:anywhere;}
+
+/* Database management uses the existing modal and semantic tokens. */
+.planning #databaseDialog[open],.planning #databaseGate:not([hidden]),.planning #databasePreview:not([hidden]){display:grid;gap:12px;}
+.planning .database-actions{display:grid;gap:4px;}
+.planning .database-actions button{text-align:left;}
+.planning #databasePreview{border-top:1px solid var(--divider);padding-top:12px;}
+.planning #databaseOutcome{color:var(--ink2);overflow-wrap:anywhere;}
+.planning #databaseGate{padding:20px 0;}
+
+.planning #databasePreview footer{flex-wrap:wrap;}

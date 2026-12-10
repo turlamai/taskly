@@ -252,3 +252,57 @@ Starting SHA 751656716fa5e99fe45b8320349f21884d8ab938; policy blobs 5d51e402da8b
 ### Candidate shared reminder policy
 
 Starting SHA 53765116e9d8de7e2940cfb11551969631215917; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. Reused reminder.rkt for V6 session due-task projection, startup summary, emission deduplication and acknowledgement phases. Candidate JSON poll uses one server clock sample; TS client exposes poll and acknowledgement. Tests cover timed eligibility, completed exclusion, recurring successor, deduplication and restore reset. No OS notification delivery or background polling implemented in this slice; existing V5 remains unchanged. Previous CI queued at start; real-window and visual gates remain open.
+
+### V6 database management prototype checkpoint
+
+Starting SHA 433b017ade381a79527e8cd35adff7b7b15d4c6e; central policy a13a9151b89433e8300887378a6129c5d944ada3. Declared on #169 before shared spec changes. PRODUCT-SPEC now defines explicit V6 selection, full snapshot export, non-overwriting recovery/upgrade copies, unbound and missing-target states, and stale workspace invalidation. planning.html/js/css add an interactive fixture-only modal and connected/empty/missing scenarios, using the existing planning dialog and tokens. No runtime UI or native file access. The tlai-product skill was absent from the available catalog, local ZCode cannot be read, and attempted repository lookup returned 404; family visual standard and prototype rendering/comparison are **unverified**. This is a review checkpoint, not visual approval or release. #182–184 checks queued at start. Implementation follows review and must retain all existing V5 journeys.
+
+Follow-up static review: retain startup Settings access while task navigation is inert, guard every task render (including visibility-change refresh), hide stale summary/undo, reset transient task drafts on selection and fixture changes, and add explicit failure simulation preserving the original selection. No runtime implementation or visual approval. Candidate gate/CI regression repair is separately committed to #184. Family visual policy remains unavailable.
+
+### Draft candidate database management implementation
+
+Starting SHA b365b294c4a375dce1c7fc3a31ad3774eb809fae; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed (portfolio/delivery/language blobs unchanged). Declared on #169. Implements existing prototype dialog in the development-only #planning workspace, with real selection/export/recovery/upgrade calls, busy/cancel/error states, unbound recovery entry and full page restart on selection. Bound generations never refresh in the old workspace; selection-status drift requires explicit restart. Existing production startup unchanged. Real WebView harness now drives visible Export twice through the staged picker and verifies success and collision failure, plus SQLite integrity independently in verify.rkt; existing carrier checks retained. No new-empty creation, normal Settings integration, native dialog manual evidence, or complete UI journey qualification. Family visual standard is still unavailable and review is unverified; this is draft implementation for review, not approved visual or release output. No local runtime evidence; #182 CI green, acceptance queued.
+
+### Database management visible journey extension
+
+Starting #186 739945a1b8f3f536475667550d38dcac960d898b; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared on #169. Keep #184 unchanged while its corrected checks run. Extend the real WebView verifier after the existing carrier checks with independent restore/upgrade UI phases and explicit selection into an empty upgraded database. Verify source bytes, SQLite integrity, unchanged persisted selection during copy, fresh generation and discarded task DOM/draft after selection. Same-URL selection now calls location.reload explicitly rather than depending on hash navigation. All picker paths staged by the gated host verifier; no page-provided paths or production activation. This is test and lifecycle hardening, not a new visual design. No local execution evidence and family visual review remains unverified. #186 remains draft.
+
+### First-run creation prototype checkpoint
+
+Starting #186 4fd83a00a82a9fcdedb89e0a43237fa0d451e0dd; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared on #169. Add Create new database beside Open in the existing database dialog, including unbound startup, cancellation and explicit selection after preparation; reuse existing tokens and fixture-only interaction. No new layout or visual approval. Family visual standard remains unverified; implementation remains draft, not production activation.
+
+### First-run creation draft integration
+
+Prototype checkpoint adf82ae61a5f6d996513b4ea21e6a926bdb4b032 precedes this change. Wire the new action in the existing candidate database dialog to prepare-new, disabled without persistent management or while busy. Real-window phases now test visible cancel and preparation without switching, explicit open of the new file, and actual project-free Inbox capture after reload, with independent SQLite verification. Existing recovery/upgrade verification remains intact. Unbound preparation is covered by adapter/core tests; this visible journey starts from a connected workspace. Production startup and family visual/native manual acceptance are not qualified. New checks pending.
+
+### State-aware startup prototype checkpoint
+
+Starting #186 41c9031668813e0c1cffc0d63220c35f84c425cf; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed. Declared #169. Expand existing fixture canvas to distinguish fresh, legacy, saved selection and unavailable/error states; contextual action focuses the appropriate existing management control, invalid selection and unavailable permit retry only. All prototype states simulated. Family visual gate remains unverified; draft candidate only.
+
+### State-aware startup draft integration
+
+Prototype checkpoint 68927c1610fac057a64594db81639810087dbdc4 precedes implementation. Candidate startup reads host discovery after an unsuccessful bind; no raw backend exception in the startup canvas. Fresh/legacy/recovery contextual buttons open the existing dialog and focus the recommended action. Invalid saved selection and unavailable discovery provide retry only. Unbound management rechecks metadata before enabling actions. Isolated real-window verifier phases close the candidate and exercise missing selection, malformed selection, existing legacy source and missing legacy source, preserving source and metadata bytes and checking absence of task controls. Fresh startup is covered by core discovery and prior creation tests; full fresh unbound window journey remains pending. No production activation or manual visual qualification. Runtime evidence for this new head pending.
+
+### Candidate quick-capture compatibility checkpoint
+
+Starting #186 13940fe5194175b86bdbb7fdc46be647480309fd; central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed; declared #169. Reuse existing capture window and CSS without new visual elements; behavioral checkpoint in PRODUCT-SPEC before wiring. Explicit candidate route only, literal Inbox title, no implicit opening or V5 fallback; real-window commit and unbound tests planned. Family visual standard remains unverified.
+
+### Candidate quick-capture draft integration
+
+Spec checkpoint c1af277c1e894962d29a634dbfd4eb850e003399 precedes implementation. Explicit gated host popup, same existing capture layout; bind only already-selected generation and create literal Inbox task. Pending/committed guard prevents duplicate submission; no fallback to V5 or automatic restore. The main candidate listens for existing changed events and defers refresh while a modal or operation is active. Native second-window verifier checks commit exactly once and unbound refusal despite saved metadata. Production hotkey remains V5. Settings, full V5 capture parser parity, native/manual visual review and runtime checks for this head remain pending.
+
+### Shared preferences prototype checkpoint
+
+Starting #186 3ec868e12acddbb4ec08ae33f5344f1b15e2cef1, central policy b37c5815ab8a2334ff14925a1b99b1d541c34fed, declared #169. Retain the existing Settings dialog and appearance selector, add language with next-boot semantics and a status message. Database management is disabled for blocked selection fixtures. No new visual tokens; family visual gate remains unverified. Prototype simulation does not claim actual persistence.
+
+### Shared preferences draft implementation
+
+Prototype checkpoint 493019914f0cdd5895cd110a01d9f84e0704721e precedes implementation. Reuse validated language/theme config calls and existing modal tokens; initialize before rendering, immediate appearance, language next boot, Settings reachable before selection. Native WebView journey changes and restores both preferences, verifies persistence and task snapshot unchanged. No new database config keys, no implicit reload, no shortcut/autostart/update/default-project parity claim. Production routing and manual visual qualification remain pending; runtime evidence for this head pending.
+
+### Linux native verification follow-up
+
+Starting #186 9152f1247b2162853a6216d36e7f406731dc4e02, central revision b37c5815ab8a2334ff14925a1b99b1d541c34fed. CI 47745020411 green; acceptance 47745020369 passed Windows and both macOS, Linux job 146384744550 aborted in Racket atomic mode without a flushed stage marker. Remove the immediate second navigation of newly created planning capture windows: the gated verifier opens the final URL directly and receives the returned native handle. Flush phase checkpoints before native transitions and preserve all original acceptance assertions. Do not treat this as a proven root cause or a pass. No platform skip/retry or dependency update. New full acceptance required; manual visual gate remains unverified.
+
+### Exclusive recovery integration checkpoint
+
+Starting 70480ade3db4d3b4c757318e1821ca14bb427026; policy 6abf76568fafb39d8c216b3ee7ad79a58e12dba7. Reuse #186 b1a49794 prototype (matching original baseline) and database/preferences components; retain current exclusive ownership, atomic capture, refresh queue and acceptance suites. State-aware validated activation now occurs in the planning page. The exclusive real-window verifier no longer preactivates. Candidate only; family visual standard unavailable, no visual signoff or production change. Further recovery-window journeys required.

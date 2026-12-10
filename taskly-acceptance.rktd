@@ -63,6 +63,14 @@
              (timeout-seconds . 300)
              (evidence . (".glaze/verify/taskly-exclusive-workspace.png"
                           ".glaze/verify/taskly-exclusive-capture.png")))
+     #hasheq((id . planning-recovery-windows)
+             (kind . web-ui)
+             (platforms . (windows macos linux))
+             (command . ("racket" "verify-planning-recovery.rkt"))
+             (timeout-seconds . 480)
+             (evidence . (".glaze/verify/taskly-recovery-invalid.png"
+                          ".glaze/verify/taskly-recovery-new.png"
+                          ".glaze/verify/taskly-recovery-restored.png")))
      #hasheq((id . release-update)
              (kind . release)
              (platforms . (windows macos linux))

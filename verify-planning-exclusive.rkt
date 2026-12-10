@@ -75,14 +75,17 @@
      (with-handlers ([exn:fail? (lambda (e) (eprintf "[exclusive] ~a\n" (exn-message e)))])
        (ensure (equal? (planning url "owner-status" (hasheq)) (hasheq 'owner "planning"))
                "Expected exclusive owner")
-       (define activation (planning url "startup-activate" (hasheq)))
-       (ensure (equal? activation (hasheq 'mode "active" 'generation 1)) "V6 activation failed")
+       ;; The actual planning page must activate the persisted selection.
+       (ensure (equal? (planning url "status" (hasheq)) (hasheq 'enabled #f))
+               "Unexpected binding before planning page startup")
        ;; Native popup opens with the same explicit test query; ordinary
        ;; production install-host! receives its unmodified root URL.
        (define test-url (string-append url "?exclusive-e2e=1"))
        (install-host! wv test-url)
        (webview-navigate wv (string-append test-url "#planning"))
        (wait-report url "exclusive-fixture")
+       (ensure (equal? (planning url "status" (hasheq)) (hasheq 'enabled #t 'generation 1))
+               "Planning page failed to activate V6")
        (define created
          (planning url "quick-capture"
                    (hasheq 'generation 1 'payload (hasheq 'text "Exclusive external mutation"))))

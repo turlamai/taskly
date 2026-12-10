@@ -17,6 +17,7 @@ const sample = () => ({projects:[{id:1,area:'工作',name:'产品开发'},{id:2,
 let data=sample(); try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&Array.isArray(saved.tasks)&&Array.isArray(saved.projects)&&Number.isInteger(saved.next)&&Number.isInteger(saved.nextProject))data=saved;}catch{}
 let view='today', editing=null, deleted=null, search='', showDone=false, projectEditing=null;
 let order='auto';
+let databaseFixture='selected',databaseAction=null;
 const persist=()=>{try{localStorage.setItem(key,JSON.stringify(data));return true;}catch{return false;}};
 function status(message){$('status').textContent=message;}
 function changed(message){const saved=persist();render();status(saved?message:message+'（仅当前页面，浏览器存储不可用）');}
@@ -24,7 +25,7 @@ const projectName=id=>data.projects.find(p=>p.id===id)?.name||'';
 const belongs=(t,v)=>PlanningRules.belongs(t,v,today);
 function navButton(id,name,count){const b=document.createElement('button');b.className='nav-button';b.dataset.view=id;b.setAttribute('aria-current',view===id?'page':'false');const label=document.createElement('span');label.textContent=name;b.append(label);if(count!==undefined){const c=document.createElement('span');c.className='count';c.textContent=count?String(count):'';b.append(c);}return b;}
 function navContents(target,projectTarget){target.replaceChildren(...views.map(([id,name])=>navButton(id,name,data.tasks.filter(t=>belongs(t,id)&&(id==='logbook'||!t.done)).length)));projectTarget.replaceChildren();for(const area of [...new Set(data.projects.map(p=>p.area))]){const h=document.createElement('div');h.className='area-name';h.textContent=area;projectTarget.append(h);for(const p of data.projects.filter(x=>x.area===area)){const b=navButton('project:'+p.id,p.name,data.tasks.filter(t=>t.project===p.id&&!t.done).length);b.classList.add('project-link');projectTarget.append(b);}}}
-function render(){today=day();const daily=!search&&view==='today';const focus=PlanningRules.focusIds(data,today);const review=PlanningRules.review(data,today);$('daily').hidden=!daily;$('dailyDate').textContent=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long'}).format(new Date());$('dailyProgress').textContent='今日完成 '+review.completed.length+' 项 · 待办 '+review.remaining.length+' 项';$('focusHint').textContent=focus.length?'今日重点 '+focus.length+'/3 · 点击星标调整':'从今天的任务中选出最多三项重点，不必填满。';navContents($('views'),$('projects'));navContents($('browseViews'),$('browseProjects'));document.querySelectorAll('.compact-nav [data-view]').forEach(b=>b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));const name=views.find(([id])=>id===view)?.[1]||projectName(Number(view.slice(8)));$('heading').textContent=search?'搜索':name;$('editProject').hidden=!!search||!view.startsWith('project:');$('order').value=order;
+function render(){if(databaseFixture!=='selected'){renderDatabaseFixture();return;}today=day();const daily=!search&&view==='today';const focus=PlanningRules.focusIds(data,today);const review=PlanningRules.review(data,today);$('daily').hidden=!daily;$('dailyDate').textContent=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long'}).format(new Date());$('dailyProgress').textContent='今日完成 '+review.completed.length+' 项 · 待办 '+review.remaining.length+' 项';$('focusHint').textContent=focus.length?'今日重点 '+focus.length+'/3 · 点击星标调整':'从今天的任务中选出最多三项重点，不必填满。';navContents($('views'),$('projects'));navContents($('browseViews'),$('browseProjects'));document.querySelectorAll('.compact-nav [data-view]').forEach(b=>b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));const name=views.find(([id])=>id===view)?.[1]||projectName(Number(view.slice(8)));$('heading').textContent=search?'搜索':name;$('editProject').hidden=!!search||!view.startsWith('project:');$('order').value=order;
  const needle=search.toLocaleLowerCase();let items=data.tasks.filter(t=>search?[t.title,t.notes||'',...(t.tags||[])].join(' ').toLocaleLowerCase().includes(needle):belongs(t,view)).filter(t=>search||view==='logbook'||showDone||!t.done);
  $('summary').textContent=items.filter(t=>!t.done).length+' 个待办任务';$('completed').checked=showDone;$('filter').hidden=view==='logbook'||!!search;
  items.sort((a,b)=>Number(a.done)-Number(b.done)||(order==='manual'?0:order==='priority'?Number(b.priority||0)-Number(a.priority||0):0)||(order==='manual'?0:view==='logbook'?(b.completedAt||'').localeCompare(a.completedAt||''):view==='upcoming'?PlanningRules.futureDate(a,today).localeCompare(PlanningRules.futureDate(b,today)):((a.deadline||a.start||'9999').localeCompare(b.deadline||b.start||'9999')))||(order==='manual'?0:b.id-a.id));
@@ -54,7 +55,101 @@ function newProject(id=null){$('browseDialog').close();projectEditing=typeof id=
 $('projectForm').addEventListener('submit',e=>{e.preventDefault();const area=e.target.elements.area.value.trim(),name=e.target.elements.name.value.trim();if(!area||!name)return;if(data.projects.some(p=>p.id!==projectEditing&&p.area===area&&p.name===name)){$('projectError').textContent='此领域中已有同名项目。';$('projectError').hidden=false;return;}const existing=data.projects.find(p=>p.id===projectEditing);const id=existing?existing.id:data.nextProject++;if(existing)Object.assign(existing,{area,name});else data.projects.push({id,area,name});$('projectDialog').close();selectView('project:'+id);changed(existing?'项目已更新':'项目已创建');});
 $('editProject').addEventListener('click',()=>newProject(Number(view.slice(8))));$('removeProject').addEventListener('click',()=>{if(!confirm('删除项目？任务将保留在原安排中，并解除项目归属。'))return;if(PlanningRules.removeProject(data,projectEditing)){if(deleted?.task.project===projectEditing)deleted.task.project=0;$('projectDialog').close();selectView('anytime');changed('项目已删除，任务已保留');}});$('order').addEventListener('change',()=>{order=$('order').value;render();});
 $('reviewOpen').addEventListener('click',()=>{const review=PlanningRules.review(data,day());const body=$('reviewBody');body.replaceChildren();for(const [label,items] of [['今天完成',review.completed],['尚未完成',review.remaining],['待整理收件箱',review.inbox]]){const section=document.createElement('section');const heading=document.createElement('h3');heading.textContent=label+' · '+items.length;section.append(heading);if(!items.length){const p=document.createElement('p');p.textContent='暂无任务';section.append(p);}for(const task of items){const b=document.createElement('button');b.type='button';b.className='review-task';b.textContent=task.title;b.addEventListener('click',()=>{$('reviewDialog').close();openTask(task.id);});section.append(b);}body.append(section);}$('reviewDialog').showModal();});
-function settings(){$('browseDialog').close();$('settingsDialog').showModal();} $('settings').addEventListener('click',settings);$('browseSettings').addEventListener('click',settings);
+function settings(){$('browseDialog').close();$('settingsDatabase').disabled=databaseFixture==='invalid'||databaseFixture==='unavailable';$('settingsDialog').showModal();} $('settings').addEventListener('click',settings);$('browseSettings').addEventListener('click',settings);
 function theme(mode){try{localStorage.setItem(key+'.theme',mode);}catch{}const actual=mode==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):mode;document.documentElement.dataset.tasklyTheme=actual;$('appearance').value=mode;}
 $('theme').addEventListener('click',()=>theme(document.documentElement.dataset.tasklyTheme==='dark'?'light':'dark'));$('appearance').addEventListener('change',()=>theme($('appearance').value));
+$('planningLanguage').addEventListener('change',()=>{$('planningSettingsOutcome').textContent='语言已保存（模拟），下次启动生效。';});
 $('reset').addEventListener('click',()=>{if(!confirm('重置原型演示数据？'))return;data=sample();deleted=null;view='today';search='';$('settingsDialog').close();changed('演示数据已重置');});try{theme(localStorage.getItem(key+'.theme')||'system');}catch{theme('system');}matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if($('appearance').value==='system')theme('system');});document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});render();
+
+/* Database lifecycle design fixture. No filesystem or native dialogs. */
+const databaseActions={
+  new:['创建新数据库','原生保存对话框 → 验证并生成空 V6 数据库。不会覆盖文件或自动切换，打开后可直接使用收件箱。'],
+  select:['打开已有 V6 数据库','原生文件选择 → 验证 V6 → 记录选择并打开。失败时保留当前状态。'],
+  export:['导出完整数据库备份','原生保存对话框 → 验证完整 SQLite 备份。已有文件不会被覆盖。'],
+  recover:['从备份恢复为新数据库','选择独立备份 → 选择新目标 → 验证并保存。原备份与当前数据库保持不变。'],
+  upgrade:['将 V5 升级为新副本','选择已关闭的 V5 数据库 → 选择新目标 → 验证升级副本。原文件保留，不自动打开新副本。']
+};
+const startupFixtures={
+  empty:['首次使用','创建新数据库，或打开已有 V6 数据库。','创建新数据库','new'],
+  legacy:['发现旧版数据库','请将已关闭的 V5 数据库升级为独立副本，原文件保留。','升级旧版数据库','upgrade'],
+  'legacy-missing':['找不到旧版数据库','请找回旧文件或恢复备份。不会自动创建替代数据库。','管理数据库','select'],
+  'legacy-invalid':['旧版配置异常','请检查旧版配置，或明确选择有效数据库。','管理数据库','select'],
+  missing:['找不到上次的数据库','请打开有效数据库或恢复备份。不会自动创建替代数据库。','管理数据库','select'],
+  invalid:['数据库选择记录异常','请在应用外修复选择记录，再重新检查。不会覆盖该记录。','重新检查','retry'],
+  'restore-error':['数据库验证失败','原文件保留。请选择有效数据库或恢复备份。','管理数据库','select'],
+  unavailable:['数据库管理不可用','请重新检查。不会自动创建数据库。','重新检查','retry']
+};
+function renderDatabaseFixture(){
+  const selected=databaseFixture==='selected';
+  const fixture=startupFixtures[databaseFixture]||startupFixtures.empty;
+  $('databaseState').textContent=selected?'已连接 · 示例数据库':fixture[0];
+  $('dbExport').disabled=!selected;
+  const blocked=databaseFixture==='invalid'||databaseFixture==='unavailable';
+  for(const id of ['dbSelect','dbNew','dbRecover','dbUpgrade'])$(id).disabled=blocked;
+  $('databaseGate').hidden=selected;
+  $('databaseGateTitle').textContent=fixture[0];
+  $('databaseGateText').textContent=fixture[1];
+  $('databaseGateOpen').textContent=fixture[2];
+  $('databaseGateOpen').hidden=fixture[3]==='retry';
+  $('databaseGateRetry').hidden=fixture[3]!=='retry';
+  for(const id of ['quickForm','daily','filter','tasks','empty','searchToggle','searchBox','editProject','summary','workspaceFoot']){
+    const node=$(id);
+    if(!selected)node.hidden=true;
+  }
+  $('nav').inert=!selected;
+  // The startup canvas retains its own Settings action while task
+  // navigation is inert.
+  document.querySelector('.compact-nav').inert=!selected;
+  $('heading').textContent=selected?$('heading').textContent:'数据库';
+  if(selected){for(const id of ['quickForm','filter','tasks','searchToggle','summary','workspaceFoot'])$(id).hidden=false;render();}
+}
+function openDatabaseFixture(){
+  databaseAction=null;$('databasePreview').hidden=true;$('databaseOutcome').textContent='';
+  renderDatabaseFixture();$('databaseDialog').showModal();
+}
+$('databaseOpen').addEventListener('click',openDatabaseFixture);
+$('databaseGateOpen').addEventListener('click',()=>{
+  openDatabaseFixture();
+  const action=(startupFixtures[databaseFixture]||startupFixtures.empty)[3];
+  $(action==='new'?'dbNew':action==='upgrade'?'dbUpgrade':'dbSelect').focus();
+});
+$('databaseGateRetry').addEventListener('click',()=>{renderDatabaseFixture();$('databaseGateText').textContent+='（模拟重新检查）';});
+$('databaseGateSettings').addEventListener('click',settings);
+$('settingsDatabase').addEventListener('click',()=>{$('settingsDialog').close();openDatabaseFixture();});
+$('databaseFixture').addEventListener('change',()=>{
+  databaseFixture=$('databaseFixture').value;
+  editing=null;deleted=null;projectEditing=null;search='';view='today';
+  $('quick').value='';$('query').value='';$('searchBox').hidden=true;
+  $('detail').close();$('projectDialog').close();$('reviewDialog').close();
+  $('undo').hidden=true;status('');
+  renderDatabaseFixture();
+});
+for(const [id,kind] of [['dbSelect','select'],['dbNew','new'],['dbExport','export'],['dbRecover','recover'],['dbUpgrade','upgrade']]){
+  $(id).addEventListener('click',()=>{
+    databaseAction=kind;$('databaseOutcome').textContent='';
+    $('databasePreviewTitle').textContent=databaseActions[kind][0];
+    $('databasePreviewText').textContent=databaseActions[kind][1];
+    $('databasePreview').hidden=false;$('dbCancel').focus();
+  });
+}
+$('dbCancel').addEventListener('click',()=>{databaseAction=null;$('databasePreview').hidden=true;$('databaseOutcome').textContent='已取消（模拟），未修改任何文件。';$('dbSelect').focus();});
+$('dbFailure').addEventListener('click',()=>{
+  if(!databaseAction)return;
+  databaseAction=null;$('databasePreview').hidden=true;
+  $('databaseOutcome').textContent='操作失败（模拟）。原文件与当前选择均未改变，请重试。';
+  $('dbSelect').focus();
+});
+$('dbComplete').addEventListener('click',()=>{
+  if(!databaseAction)return;
+  const action=databaseAction;databaseAction=null;$('databasePreview').hidden=true;
+  if(action==='select'){
+    // A newly selected fixture discards the previous task workspace state.
+    databaseFixture='selected';$('databaseFixture').value='selected';
+    editing=null;deleted=null;projectEditing=null;search='';view='today';
+    $('quick').value='';$('query').value='';$('searchBox').hidden=true;
+    $('detail').close();$('projectDialog').close();$('reviewDialog').close();
+    status('');renderDatabaseFixture();
+  }
+  $('databaseOutcome').textContent=action==='select'?'数据库已打开（模拟）。':action==='export'?'备份已导出（模拟）。':action==='new'?'新数据库已创建（模拟）。请选择打开数据库，才会切换。':'新副本已准备（模拟）。请选择打开数据库，才会切换。';
+  $('dbSelect').focus();
+});
