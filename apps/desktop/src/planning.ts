@@ -1,16 +1,17 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { createPlanningCandidate, planningCandidateStatus, onEngineChanged, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { createPlanningCandidate, planningCandidateStatus, planningSelection, planningStartup, onEngineChanged, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
 import { createRefreshQueue } from './planning-refresh';
+import { createDatabaseDialog } from './planning-database';
+import { loadPlanningPreferences, createPlanningSettings, planningTr as tr, planningIsZh } from './planning-preferences';
+import { recoveryPresentation, type RecoveryMode } from './planning-recovery';
 
 const labels = {
   inbox:['收件箱','Inbox'], today:['今天','Today'], upcoming:['计划中','Upcoming'],
   anytime:['随时','Anytime'], someday:['某天','Someday'], logbook:['已完成','Logbook'],
   all:['全部','All'], project:['项目','Project'],
 } as const;
-const zh = navigator.language.toLowerCase().startsWith('zh');
-const tr = (a:string,b:string) => zh?a:b;
-const label = (v:PlanningView) => labels[v][zh?0:1];
+const label = (v:PlanningView) => labels[v][planningIsZh()?0:1];
 const el = <K extends keyof HTMLElementTagNameMap>(tag:K, text?:string, cls?:string):HTMLElementTagNameMap[K] => {
   const x=document.createElement(tag); if(text!==undefined)x.textContent=text; if(cls)x.className=cls; return x;
 };
@@ -23,14 +24,50 @@ const field=(name:string,x:HTMLElement)=>{const l=el('label',name);l.append(x);r
 export async function bootPlanning():Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
+  await loadPlanningPreferences();
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const unavailable=(message:string)=>{document.body.replaceChildren(el('main',message,'workspace'),status);};
+  function unavailable(mode:RecoveryMode){
+    const gate=el('main',undefined,'workspace');gate.id='databaseGate';gate.dataset.mode=mode;
+    const info=recoveryPresentation(mode);
+    const heading=el('h1',tr(...info.title));
+    const explanation=el('p',tr(...info.message));explanation.setAttribute('role','status');
+    gate.append(heading,explanation);
+    document.body.replaceChildren(gate);
+    let manage:(()=>void)|undefined;
+    if(info.action!=='retry'){
+      const preferred=info.action;
+      const dialog=createDatabaseDialog();
+      const open=button(preferred==='new'?tr('创建新数据库','Create new database'):preferred==='upgrade'?tr('升级旧版数据库','Upgrade previous database'):tr('管理数据库','Manage database'),()=>void dialog.open(preferred),'primary-action');
+      open.id='databaseGateOpen';gate.append(open);document.body.append(dialog.element);
+      manage=()=>void dialog.open();
+    }
+    const retry=button(tr('重新检查','Retry'),()=>location.reload(),info.action==='retry'?'primary-action':undefined);
+    retry.id='databaseGateRetry';gate.append(retry);
+    const settings=createPlanningSettings(manage);
+    const settingsOpen=button(tr('设置','Settings'),()=>void settings.open());
+    settingsOpen.id='planningSettingsOpen';gate.append(settingsOpen);document.body.append(settings.element);
+  }
   let api:PlanningCandidateClient;
+  let boundGeneration:number;
   try {
-    const binding=await planningCandidateStatus();
-    if(!binding.enabled){unavailable(tr('规划候选工作台未启用。','Planning candidate is disabled.'));return;}
-    api=createPlanningCandidate(binding.generation);
-  }catch(e){unavailable(String(e));return;}
+    const owner=await planningStartup.owner();
+    if(owner==='planning'){
+      const activation=await planningStartup.activate();
+      if(activation.mode!=='active'){unavailable(activation.mode);return;}
+      boundGeneration=activation.generation;
+    }else{
+      // Preserve the explicitly gated legacy development candidate only.
+      // A failed exclusive activation can never reach this branch.
+      const binding=await planningCandidateStatus();
+      if(!binding.enabled){
+        const discovery=await planningSelection.startupStatus();
+        unavailable(discovery.available?(discovery.mode==='selection-present'?'selection-unavailable':discovery.mode):'unavailable');
+        return;
+      }
+      boundGeneration=binding.generation;
+    }
+    api=createPlanningCandidate(boundGeneration);
+  }catch{unavailable('unavailable');return;}
   let undoToken:number|null=null;
   const undo=button(tr('撤销删除','Undo deletion'),()=>void run(async()=>{if(undoToken===null)return;const result=await api.undoDelete(undoToken);undoToken=null;undo.hidden=true;status.textContent=result.status==='restored'?tr('任务已恢复','Task restored'):tr('撤销已失效','Undo expired');await refresh();}));undo.hidden=true;undo.id='planningUndo';
   const shell=el('main',undefined,'planning-shell'),nav=el('aside'),workspace=el('section',undefined,'workspace');
@@ -56,15 +93,23 @@ export async function bootPlanning():Promise<void>{
   const detail=el('dialog');detail.id='detail';detail.setAttribute('aria-label',tr('任务详情','Task details'));
   const review=el('dialog');review.id='reviewDialog';review.setAttribute('aria-label',tr('回顾今天','Review today'));
   nav.append(el('strong','Taskly','nav-heading'),views,el('div',tr('领域与项目','Areas & projects'),'section-heading'),projects,button(tr('＋ 新建项目','＋ New project'),()=>showProject()),el('small',tr('开发候选库 · 非正式版本','Development candidate · not released'),'nav-foot'));
-  workspace.append(heading,summary,searchForm,quick,daily,filters,tasks,error,status,undo);
-  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog);
+  const database=createDatabaseDialog({api,generation:boundGeneration});
+  const databaseOpen=button(tr('数据库','Database'),()=>{if(!busy)void database.open();});
+  databaseOpen.id='databaseOpen';
+  const settings=createPlanningSettings(()=>void database.open());
+  const settingsOpen=button(tr('设置','Settings'),()=>{if(!busy&&!database.element.open)void settings.open();});
+  settingsOpen.id='planningSettingsOpen';
+  const header=el('header',undefined,'workspace-head'),headerText=el('div'),headerActions=el('div',undefined,'header-actions');
+  headerText.append(heading,summary);headerActions.append(databaseOpen,settingsOpen);header.append(headerText,headerActions);
+  workspace.append(header,searchForm,quick,daily,filters,tasks,error,status,undo);
+  shell.append(nav,workspace,mobile);document.body.append(shell,detail,review,projectDialog,database.element,settings.element);
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
   async function refresh(){state=query?await api.search(day(),query):await api.snapshot(day(),view,project);render();}
   // The event is an invalidation, not a new binding or a task payload.
   // Preserve dialogs/drafts and the original generation-bound client.
   const updates=createRefreshQueue({
-    blocked:()=>busy||document.hidden||detail.open||review.open||projectDialog.open,
+    blocked:()=>busy||document.hidden||detail.open||review.open||projectDialog.open||database.element.open||settings.element.open,
     refresh:()=>run(refresh),
     onError:message,
   });
@@ -200,7 +245,7 @@ export async function bootPlanning():Promise<void>{
   const unsubscribe=onEngineChanged(()=>updates.invalidate());
   const visible=()=>{if(!document.hidden)updates.invalidate();};
   const dialogClosed=()=>updates.resume();
-  const dialogs=[detail,review,projectDialog];
+  const dialogs=[detail,review,projectDialog,database.element,settings.element];
   document.addEventListener('visibilitychange',visible);
   for(const dialog of dialogs)dialog.addEventListener('close',dialogClosed);
   window.addEventListener('pageshow',visible);

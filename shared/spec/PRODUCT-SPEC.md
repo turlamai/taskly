@@ -560,3 +560,22 @@ workspace and popup screenshots and successful closure. The popup test
 does not automate a real OS hotkey or exercise GLZ1 native transport;
 those and visual comparison remain separate qualification gates. A
 normal production page cannot enable the test using a URL alone.
+
+### Integrated candidate database recovery
+
+Reuse #186's existing database-management and preferences prototype on the
+qualified exclusive worker, without its superseded capture or refresh
+implementation. The planning page explicitly reads the immutable owner;
+exclusive startup invokes validated activation, while only the explicit
+legacy development candidate may use its existing status restore. Fresh,
+legacy-present/missing/invalid, missing selection and failed validation
+show contextual recovery actions before any task controls. Malformed
+selection and unavailable discovery offer retry only; no raw backend
+error/path on the startup canvas. Creation, recovery and upgrade prepare
+independent files, never select implicitly. Native file management checks
+the observed generation; a successful explicit selection requires a full
+document restart, and the previous workspace cannot be resumed if that
+restart fails. Settings remain available while unbound; language and theme
+reuse the shared preferences RPCs. Refresh defers while either modal is open.
+The normal production startup remains legacy; family visual qualification
+and additional first-run/recovery real-window journeys remain required.
