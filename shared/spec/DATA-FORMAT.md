@@ -419,3 +419,15 @@ logged, not returned as a failed database commit; consumers must refetch, not
 replay the write. The Glaze host uses its existing event bus for this signal.
 Native popup and workspace subscriptions still require UI integration and
 real-window tests. No default production behavior is switched here.
+
+### Shared product CLI lease and legacy fallback guard
+
+The product desktop and normal V6 CLI resolve the same app-home
+planning-locks directory from the shared path module. CLI sessions and
+copy sources hold the exclusive lease through disconnect or publication.
+A test-only custom root is honored only with TASKLY_E2E=1 and no
+canonical planning-selection.json record. Any canonical record, even
+malformed, blocks implicit V5 database commands; explicit V5 file paths
+remain supported without claiming V5 lease protection. Product selection
+is not rewritten by CLI access. This is cooperative same-user local
+access, not a cross-user security boundary or synchronization protocol.

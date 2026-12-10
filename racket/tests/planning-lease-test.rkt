@@ -4,7 +4,7 @@
          "../taskly/planning-session.rkt" "../taskly/planning-snapshot-file.rkt"
          "../taskly/db.rkt" "../taskly/planning.rkt"
          "../taskly/planning-manager.rkt" "../taskly/planning-selection-file.rkt"
-         json "../taskly/cli.rkt")
+         json "../taskly/cli.rkt" "../taskly/paths.rkt")
 (define-runtime-path lease-module "../taskly/planning-lease.rkt")
 (define-runtime-path errors-module "../taskly/errors.rkt")
 (define root (make-temporary-file "taskly-lease-~a" 'directory))
@@ -129,8 +129,10 @@
    (check-equal? (child-attempt next-db locks) 0)
    ;; Exercise actual CLI commands against a manager holding the same
    ;; explicit root. Isolate the environment from other test modules.
-   (parameterize ([current-environment-variables
+   (parameterize ([current-taskly-home root]
+                  [current-environment-variables
                    (environment-variables-copy (current-environment-variables))])
+     (putenv "TASKLY_E2E" "1")
      (putenv "TASKLY_PLANNING_LEASE_ROOT" (path->string locks))
      (define (run args)
        (define out (open-output-string))

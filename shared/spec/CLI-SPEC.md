@@ -300,3 +300,24 @@ its historical empty-array open-error prefix. No default production GUI
 integration or implicit V6 routing is enabled. The offline journal checks
 and close-other-writers requirement remain. Do not use this as a live
 multi-writer or network synchronization mechanism.
+
+### Product local access coordination
+
+V6 CLI database reads, mutations, export and recovery/upgrade source
+access now use the same default exclusive local lease directory as the
+product desktop, `~/.taskly/planning-locks` (the application's effective
+home on Windows). No environment setup is required. Close the desktop
+completely before operating on its active database. Busy access returns
+database exit 4, with the existing legacy JSON list failure prefix.
+An isolated E2E verifier may still configure a custom absolute lease
+root when there is no canonical product selection record; an existing
+canonical record takes precedence even with the test gate enabled.
+
+Once `~/.taskly/planning-selection.json` exists (including malformed or
+missing-target records), old database commands without an explicit
+`--db` fail with exit 4 rather than silently using the remembered V5
+file. Explicit V5 paths retain their old semantics. Use
+`planning snapshot '{"day":"2026-12-10","view":"all","project":null}' --selection FILE`
+with the actual selection file, or an explicit `--db PATH`. The CLI
+never changes selection. No live multi-writer, hostile-process, cross-user
+or network-filesystem coordination is claimed.

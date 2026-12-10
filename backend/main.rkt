@@ -26,7 +26,8 @@
          racket/port
          json
          "../racket/taskly/config.rkt" ; read-config / config-language (host prefs)
-         (only-in "../racket/taskly/paths.rkt" taskly-directory)
+         (only-in "../racket/taskly/paths.rkt" taskly-directory
+                  product-planning-selection-file product-planning-lease-root)
          "../racket/taskly/version.rkt"
          ;; Static require embeds the business functions in packaged builds.
          (prefix-in engine: "../racket/taskly/backend.rkt")
@@ -718,8 +719,8 @@
   (when (link-exists? dir) (error 'taskly "Invalid product data directory."))
   (make-directory* dir)
   (start-business-worker! #:database-owner 'planning
-                          #:product-config (list (build-path dir "planning-selection.json")
-                                                 (build-path dir "planning-locks"))))
+                          #:product-config (list (product-planning-selection-file)
+                                                 (product-planning-lease-root))))
 
 (module+ main
   (start-engine!)
