@@ -526,3 +526,20 @@ repeated local submission and acknowledged-commit/close failure, not an
 ambiguous transport failure after a database commit. Do not automatically
 replay a write. Native popup acceptance and visual review remain required
 before production planning boot is enabled.
+
+### Planning workspace invalidation candidate
+
+The existing candidate workspace observes the host's path-free changed event
+through the existing native/HTTP bridge. Subscribe before the initial read;
+coalesce bursts and keep one pending invalidation while a refresh or user
+operation is running, a dialog is open, or the page is hidden. Resume after
+the operation finishes, the dialog closes, or the page becomes visible.
+Visibility also requests a fresh read. A refresh uses the existing view,
+search and immutable database generation, never an implicit rebind. It
+updates the task projection, not the contents of an open detail/project
+editor. A failed read displays the existing error and is not automatically
+retried without a new invalidation. Disposed callbacks do not initiate new
+reads; a read already in flight is not cancelled. This is local workspace
+invalidation, not multi-writer conflict detection or cross-device sync.
+No layout or production boot change; native-window and visual qualification
+remain required.

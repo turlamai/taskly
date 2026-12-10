@@ -73,6 +73,8 @@ jobs:
         run: node --experimental-strip-types --test packages/core/tests/planning-startup.test.mjs
       - name: Quick capture single submission contract
         run: node --experimental-strip-types --test apps/desktop/tests/capture-flow.test.mjs
+      - name: Planning workspace refresh queue
+        run: node --experimental-strip-types --test apps/desktop/tests/planning-refresh.test.mjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend

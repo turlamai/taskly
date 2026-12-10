@@ -1,6 +1,7 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { createPlanningCandidate, planningCandidateStatus, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { createPlanningCandidate, planningCandidateStatus, onEngineChanged, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
+import { createRefreshQueue } from './planning-refresh';
 
 const labels = {
   inbox:['收件箱','Inbox'], today:['今天','Today'], upcoming:['计划中','Upcoming'],
@@ -60,12 +61,19 @@ export async function bootPlanning():Promise<void>{
   let view:PlanningView='today',project:number|null=null,state:PlanningSnapshot|null=null,busy=false,query='';
   function message(e:unknown){error.textContent=e instanceof Error?e.message:String(e);error.hidden=false;}
   async function refresh(){state=query?await api.search(day(),query):await api.snapshot(day(),view,project);render();}
+  // The event is an invalidation, not a new binding or a task payload.
+  // Preserve dialogs/drafts and the original generation-bound client.
+  const updates=createRefreshQueue({
+    blocked:()=>busy||document.hidden||detail.open||review.open||projectDialog.open,
+    refresh:()=>run(refresh),
+    onError:message,
+  });
   searchForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{const old=query;query=search.value.trim();try{await refresh();}catch(e){query=old;throw e;}});});
   sorting.addEventListener('change',render);
   async function run(action:()=>Promise<void>){
     if(busy)return;busy=true;error.hidden=true;shell.setAttribute('aria-busy','true');
     try{await action();}catch(e){message(e);}
-    finally{busy=false;shell.removeAttribute('aria-busy');}
+    finally{busy=false;shell.removeAttribute('aria-busy');updates.resume();}
   }
   const selectView=(next:PlanningView,id:number|null=null)=>void run(async()=>{
     const previous=view,old=project,oldQuery=query;view=next;project=id;query='';
@@ -187,9 +195,27 @@ export async function bootPlanning():Promise<void>{
     }
     review.append(button(tr('完成','Done'),()=>review.close()));review.showModal();
   }
+  // Subscribe before the first read so an intervening mutation cannot be
+  // lost. Native and HTTP use the same existing changed event.
+  const unsubscribe=onEngineChanged(()=>updates.invalidate());
+  const visible=()=>{if(!document.hidden)updates.invalidate();};
+  const dialogClosed=()=>updates.resume();
+  const dialogs=[detail,review,projectDialog];
+  document.addEventListener('visibilitychange',visible);
+  for(const dialog of dialogs)dialog.addEventListener('close',dialogClosed);
+  window.addEventListener('pageshow',visible);
+  const pageHide=(event:PageTransitionEvent)=>{
+    // A cached page can resume with its existing bound generation.
+    if(event.persisted)return;
+    updates.dispose();unsubscribe();
+    document.removeEventListener('visibilitychange',visible);
+    for(const dialog of dialogs)dialog.removeEventListener('close',dialogClosed);
+    window.removeEventListener('pageshow',visible);
+    window.removeEventListener('pagehide',pageHide);
+  };
+  window.addEventListener('pagehide',pageHide);
   await run(refresh);
   if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!detail.open&&!review.open&&!projectDialog.open)void run(refresh);});
 }
