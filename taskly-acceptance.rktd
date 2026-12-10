@@ -56,6 +56,13 @@
              (evidence . (".glaze/verify/taskly-window.png"
                           ".glaze/verify/taskly-capture.png"
                           ".glaze/verify/taskly-e2e.png")))
+     #hasheq((id . planning-exclusive-windows)
+             (kind . web-ui)
+             (platforms . (windows macos linux))
+             (command . ("racket" "verify-planning-exclusive.rkt"))
+             (timeout-seconds . 300)
+             (evidence . (".glaze/verify/taskly-exclusive-workspace.png"
+                          ".glaze/verify/taskly-exclusive-capture.png")))
      #hasheq((id . release-update)
              (kind . release)
              (platforms . (windows macos linux))

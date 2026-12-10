@@ -510,3 +510,53 @@ introduced with pure validation, civil-date view membership, recurrence,
 focus selection and legacy projection tests. No persistent schema, public
 RPC, UI integration or release behavior changes in this slice. DATA-FORMAT
 §10 records the proposed non-destructive migration mapping.
+
+### Quick-capture popup candidate behavior
+
+The existing popup keeps its layout and owns no database lifecycle. Read the
+host owner first; only an explicit legacy response uses the legacy store.
+For an exclusive planning owner, read the already-bound generation without
+activating or creating a database and use the bound quick-capture method.
+Missing or invalid binding disables capture; there is no legacy fallback.
+An in-flight save blocks another Enter or Escape. Preserve the input on a
+failed save or a null legacy result. After an acknowledged commit, clear
+and lock the input before attempting to close; if closure fails, subsequent
+Enter or Escape retries closure only, not the write. This protects against
+repeated local submission and acknowledged-commit/close failure, not an
+ambiguous transport failure after a database commit. Do not automatically
+replay a write. Native popup acceptance and visual review remain required
+before production planning boot is enabled.
+
+### Planning workspace invalidation candidate
+
+The existing candidate workspace observes the host's path-free changed event
+through the existing native/HTTP bridge. Subscribe before the initial read;
+coalesce bursts and keep one pending invalidation while a refresh or user
+operation is running, a dialog is open, or the page is hidden. Resume after
+the operation finishes, the dialog closes, or the page becomes visible.
+Visibility also requests a fresh read. A refresh uses the existing view,
+search and immutable database generation, never an implicit rebind. It
+updates the task projection, not the contents of an open detail/project
+editor. A failed read displays the existing error and is not automatically
+retried without a new invalidation. Disposed callbacks do not initiate new
+reads; a read already in flight is not cancelled. This is local workspace
+invalidation, not multi-writer conflict detection or cross-device sync.
+No layout or production boot change; native-window and visual qualification
+remain required.
+
+### Exclusive planning cross-window acceptance
+
+In addition to the unchanged legacy verifier and candidate workspace
+journeys, the acceptance manifest runs a separate real-window process
+with an isolated temporary home, prepared V6 database, persistent choice,
+explicit local lease root and trusted exclusive planning worker. The
+existing HTTP Glaze acceptance carrier and host-gated DOM harness exercise
+Inbox creation, independent backend mutation and workspace refresh,
+opening an editor, actual host quick-capture popup, repeated Enter,
+preservation of an unsaved title while capture commits, explicit cancel
+and subsequent refresh. Verify exactly one captured task in the bound
+database, no persisted draft and no implicit V5 database. Require fresh
+workspace and popup screenshots and successful closure. The popup test
+does not automate a real OS hotkey or exercise GLZ1 native transport;
+those and visual comparison remain separate qualification gates. A
+normal production page cannot enable the test using a URL alone.

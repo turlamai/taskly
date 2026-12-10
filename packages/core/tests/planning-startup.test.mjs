@@ -74,3 +74,22 @@ test('retry is explicit and cannot mutate prior startup outcome', async () => {
   assert.deepEqual(next, { mode: 'active', generation: 1 });
   assert.deepEqual(calls.map(c => c.body.method), ['owner-status', 'startup-activate', 'startup-activate']);
 });
+
+test('popup binding reads status only and never activates', async () => {
+  for (const [response, expected] of [[{ enabled: false }, null], [{ enabled: true, generation: 7 }, 7]]) {
+    const { client, calls } = fixture({ owner: 'planning' }, response);
+    assert.equal(await client.owner(), 'planning');
+    assert.equal(await client.boundGeneration(), expected);
+    assert.deepEqual(calls.map(c => c.body.method), ['owner-status', 'status']);
+  }
+});
+test('invalid popup binding fails closed', async () => {
+  for (const response of [null, {}, { enabled: false, generation: 1 }, { enabled: true },
+    { enabled: true, generation: 0 }, { enabled: true, generation: '1' },
+    { enabled: true, generation: 1.5 }, { enabled: true, generation: Number.MAX_SAFE_INTEGER + 1 },
+    { enabled: true, generation: 1, path: 'hidden' }, new Error('offline')]) {
+    const { client, calls } = fixture(response);
+    await assert.rejects(() => client.boundGeneration());
+    assert.deepEqual(calls.map(c => c.body.method), ['status']);
+  }
+});

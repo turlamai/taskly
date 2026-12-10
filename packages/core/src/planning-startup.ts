@@ -38,6 +38,23 @@ export function createPlanningStartup(post: PlanningPost) {
     }
     return response.owner;
   };
+  // Only call after owner() reports planning. The exclusive host's
+  // status never activates a session; a popup must not call resolve().
+  const boundGeneration = async (): Promise<number | null> => {
+    const raw = await post<unknown>(route, { method: 'status', args: {} });
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+        && (raw as Record<string, unknown>).enabled === false) {
+      record(raw, ['enabled']);
+      return null;
+    }
+    const response = record(raw, ['enabled', 'generation']);
+    const generation = response.generation;
+    if (response.enabled !== true || typeof generation !== 'number'
+        || !Number.isSafeInteger(generation) || generation <= 0) {
+      throw new Error('Invalid planning binding.');
+    }
+    return generation;
+  };
   const activate = async (): Promise<PlanningActivation> => {
     const response = record(await post<unknown>(route, { method: 'startup-activate', args: {} }), ['mode', 'generation']);
     const { mode, generation } = response;
@@ -55,5 +72,5 @@ export function createPlanningStartup(post: PlanningPost) {
     if (current === 'legacy') return Object.freeze({ owner: 'legacy' });
     return Object.freeze({ owner: 'planning', activation: await activate() });
   };
-  return { owner, activate, resolve };
+  return { owner, boundGeneration, activate, resolve };
 }
