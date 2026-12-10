@@ -215,7 +215,9 @@ export async function bootPlanning():Promise<void>{
   };
   window.addEventListener('pagehide',pageHide);
   await run(refresh);
-  if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
+  if(new URLSearchParams(location.search).get('exclusive-e2e')==='1'){
+    const { runExclusiveWorkspaceE2E }=await import('./planning-exclusive-e2e');void runExclusiveWorkspaceE2E(day(),api);
+  }else if(new URLSearchParams(location.search).get('planning-e2e')==='1'){
     const { runPlanningE2E }=await import('./planning-e2e');void runPlanningE2E(day(),api);
   }
 }

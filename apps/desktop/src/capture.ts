@@ -82,4 +82,8 @@ export async function bootCapture(): Promise<void> {
     err.hidden = true;
     void flow.submit(input.value).catch(fail);
   });
+  if(new URLSearchParams(location.search).get('exclusive-e2e')==='1'){
+    const { runExclusiveCaptureE2E }=await import('./planning-exclusive-e2e');
+    void runExclusiveCaptureE2E(input);
+  }
 }

@@ -543,3 +543,20 @@ reads; a read already in flight is not cancelled. This is local workspace
 invalidation, not multi-writer conflict detection or cross-device sync.
 No layout or production boot change; native-window and visual qualification
 remain required.
+
+### Exclusive planning cross-window acceptance
+
+In addition to the unchanged legacy verifier and candidate workspace
+journeys, the acceptance manifest runs a separate real-window process
+with an isolated temporary home, prepared V6 database, persistent choice,
+explicit local lease root and trusted exclusive planning worker. The
+existing HTTP Glaze acceptance carrier and host-gated DOM harness exercise
+Inbox creation, independent backend mutation and workspace refresh,
+opening an editor, actual host quick-capture popup, repeated Enter,
+preservation of an unsaved title while capture commits, explicit cancel
+and subsequent refresh. Verify exactly one captured task in the bound
+database, no persisted draft and no implicit V5 database. Require fresh
+workspace and popup screenshots and successful closure. The popup test
+does not automate a real OS hotkey or exercise GLZ1 native transport;
+those and visual comparison remain separate qualification gates. A
+normal production page cannot enable the test using a URL alone.
