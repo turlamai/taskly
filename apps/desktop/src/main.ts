@@ -4,7 +4,7 @@
 // typed RPC followed by a snapshot refetch (store.ts).
 import { t, setLang, resolveLang, getLang } from './i18n';
 import * as store from './store';
-import type { Task } from '@taskly/core';
+import { planningStartup, type Task, type DatabaseOwner } from '@taskly/core';
 import {
   ICONS, esc, addDays, fmtDate, bucket, dueText, place, announce,
   prepareDetails, fillIcons, listColorStyle, TODAY,
@@ -863,14 +863,17 @@ function bind(): void {
 
 /* ---- boot ---- */
 async function main(): Promise<void> {
-  if (window.location.hash === "#planning") {
-    const { bootPlanning } = await import("./planning");
-    await bootPlanning();
-    return;
-  }
   // The hotkey popup is the same page on a second window (#capture).
   if (window.location.hash === '#capture') {
     await bootCapture();
+    return;
+  }
+  let owner:DatabaseOwner|'unavailable';
+  try { owner=await planningStartup.owner(); }
+  catch { owner='unavailable'; }
+  if(owner!=='legacy'||window.location.hash==='#planning'){
+    const { bootPlanning }=await import('./planning');
+    await bootPlanning(owner);
     return;
   }
   setLang(resolveLang('system'));

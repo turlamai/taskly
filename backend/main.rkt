@@ -26,6 +26,7 @@
          racket/port
          json
          "../racket/taskly/config.rkt" ; read-config / config-language (host prefs)
+         (only-in "../racket/taskly/paths.rkt" taskly-directory)
          "../racket/taskly/version.rkt"
          ;; Static require embeds the business functions in packaged builds.
          (prefix-in engine: "../racket/taskly/backend.rkt")
@@ -33,7 +34,7 @@
 
 ;; The route list schema tooling reads (glaze.rktd points here).
 ;; The route schema can load without starting a window.
-(provide api start-engine!
+(provide api start-engine! start-product-engine!
          event-bus
          install-host! host-teardown!
          host-open-capture! host-capture-window host-shortcut-registered?
@@ -517,7 +518,8 @@
 ;; In-page journey reports + the few filesystem probes the database
 ;; lifecycle scenarios need (missing-file recovery, invalid backup).
 ;; Everything here refuses to run unless TASKLY_E2E=1.
-(define (e2e-enabled?) (equal? (getenv "TASKLY_E2E") "1"))
+(define (e2e-enabled?)
+  (and (not (product-worker?)) (equal? (getenv "TASKLY_E2E") "1")))
 (define e2e-reports (box '()))
 (define e2e-next-pick (box #f))
 
@@ -525,7 +527,7 @@
 ;; stage_pick) answers the next pick so the dialog flow runs end-to-end
 ;; without an OS modal; production always opens the real picker.
 (define (consume-staged-pick!)
-  (define p (unbox e2e-next-pick))
+  (define p (and (e2e-enabled?) (unbox e2e-next-pick)))
   (cond
     [(pair? p)
      (set-box! e2e-next-pick (and (pair? (cdr p)) (cdr p)))
@@ -541,7 +543,7 @@
 ;; Same route signature; the destination is chosen only by the native
 ;; host. The worker is not blocked waiting on the OS dialog.
 (define (planning-file-generation args)
-  (require-e2e!)
+  (unless (product-worker?) (require-e2e!))
   (unless (and (hash? args) (= (hash-count args) 2)
                (hash-has-key? args 'generation)
                (let ([payload (hash-ref args 'payload #f)])
@@ -708,6 +710,16 @@
 ;; module still uses legacy; a second call must not hide a mode mismatch.
 (define (start-engine! #:database-owner [owner 'legacy])
   (start-business-worker! #:database-owner owner))
+
+;; Trusted entry for the product-mode verifier and eventual desktop cutover.
+;; Never set TASKLY_E2E. Selection/lease paths are independent of overrides.
+(define (start-product-engine!)
+  (define dir (path->complete-path (taskly-directory)))
+  (when (link-exists? dir) (error 'taskly "Invalid product data directory."))
+  (make-directory* dir)
+  (start-business-worker! #:database-owner 'planning
+                          #:product-config (list (build-path dir "planning-selection.json")
+                                                 (build-path dir "planning-locks"))))
 
 (module+ main
   (start-engine!)

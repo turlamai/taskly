@@ -597,3 +597,18 @@ only to coordinate phases through the existing host-gated reports; normal
 pages remain inert. Native picker results are staged via the existing
 test seam, not actual OS dialog automation. HTTP carrier and visual
 qualification limitations remain as above.
+
+### Product startup separation (release candidate)
+
+The trusted desktop host can start an exclusive product worker using fixed
+application-home planning-selection.json and planning-locks paths. This
+does not enable the acceptance gate. Environment path overrides and
+TASKLY_E2E cannot change the product binding or enable test filesystem
+operations, reports or staged picker responses. Product file operations
+retain the existing generation-bound native picker contract. The normal
+page asks for the immutable owner before starting any task-store logic;
+only explicit legacy ownership permits the legacy store. A failed owner
+read shows the existing recovery canvas. This slice establishes the
+product entry but does not yet change the packaged entry's default owner.
+The CLI shared default lease path, ordinary native-carrier verification,
+settings/reminder delivery and release checks remain cutover gates.
