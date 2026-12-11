@@ -43,6 +43,8 @@ jobs:
         run: python3 scripts/check-update-feed-urls.py
       - name: Verify dependency pins stay aligned
         run: bash scripts/check-dependency-pins.sh
+      - name: Reject obsolete desktop framework dependencies
+        run: python3 scripts/check-desktop-framework.py
       # Generated surfaces are do-not-edit: regenerate and require a clean
       # diff, so a schema/i18n change can never ship a stale rpc.ts/i18n.ts.
       - name: Generated RPC types and web i18n are fresh
@@ -97,6 +99,8 @@ jobs:
       - name: Install Glaze (shared update lifecycle)
         run: |
           bash scripts/install-racket-packages-with-retry.sh 'https://github.com/turlamai/glaze.git#${{ env.GLAZE_PIN }}'
+      - name: Verify clean installed framework closure
+        run: python3 scripts/check-desktop-framework.py --installed
       - name: Core contract tests
         run: raco test racket/
       # Golden CLI suite: byte-identical stdout/stderr/exit codes
@@ -173,6 +177,8 @@ jobs:
         run: raco test backend/tests/planning-reminder-delivery-test.rkt
       - name: Planning lease subprocess and session lifecycle tests
         run: raco test racket/tests/planning-lease-test.rkt
+      - name: Verify clean installed framework closure
+        run: python3 scripts/check-desktop-framework.py --installed
       - name: Glaze schema baseline is compatible
         run: raco glaze schema check --json
 

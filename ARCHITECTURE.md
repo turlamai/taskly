@@ -200,3 +200,13 @@ Starting SHA f8b18dd830bb8f64b9e805d99bcc049f75aeb347; family policy blobs 5d51e
 ### Gated Glaze candidate integration
 
 Starting SHA 52b3fc92404f951dd83aa8520f8195c367575fae; policy blobs 5d51e402da8b58c03336f8ab17e39f2ed0827a47 / 7adba7463e644a597b286dca9a5c07c736ab51f5 / d4a4de691a9284bf80d75eb31ed1dbf9501b2124. The existing authenticated Glaze route `api/host/planning_candidate` delegates to the persistent business worker and a distinct V6 candidate session. It is disabled unless both TASKLY_E2E=1 and TASKLY_PLANNING_CANDIDATE (an explicitly prepared existing file) are configured by the process owner. No page-supplied paths, migration or restore. The TS candidate client uses the existing bridge; the production typed RPC surface is unchanged. The schema baseline was updated from the declared route without executing the generator in this connector session; CI must confirm the exact generated schema. Host adapter tests are added; native-window UI and actual carrier acceptance still pending. No production activation or visual gate closure.
+
+### Desktop dependency isolation
+
+The desktop source, build and release path uses Glaze exclusively for its
+framework, while Racket owns the business core. CI checks the tracked desktop
+source/configuration/tooling surfaces and installed Racket package inventory
+for obsolete framework dependencies. The schema-1 signed manifest, existing
+trust anchor and update identity remain compatible; migration is not a reason
+to rotate signing keys. The separate, unshipped Apple native decision above
+is not a desktop dependency and is outside the desktop guard's scope.

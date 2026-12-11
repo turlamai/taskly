@@ -230,7 +230,7 @@
   (define self (string->path self-string))
   ;; Reserve a unique name, then remove the file: a failed verification
   ;; must not strand an empty staging file beside the running image
-  ;; (rivet's managed download cleans only its own .partial).
+  ;; (the managed download cleans only its own .partial).
   (define staged
     (make-temporary-file "taskly-update-~a.AppImage"
                          #f
@@ -260,7 +260,7 @@
    #:platform (platform-symbol)
    #:architecture (architecture-symbol)
    #:install-kind (update-install-kind)
-   ;; The feed's artifacts carry no component discriminator (rivet #271).
+   ;; The feed's artifacts carry no component discriminator (schema-1 compatibility).
    #:component #f
    ;; DER bytes: the managed updater decodes them lazily during the check.
    #:public-key (base64-string->bytes update-public-key-b64)

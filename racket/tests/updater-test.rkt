@@ -71,14 +71,14 @@
 (define (test-artifact url installer [size 10])
   (update-artifact (platform-symbol) (architecture-symbol)
                    url (make-string 64 #\a) size installer '()
-                   ;; rivet #271: component #f = the plain whole-app artifact.
+                   ;; Schema-1 compatibility: component #f = the plain whole-app artifact.
                    #f))
 
 (define (test-manifest version artifacts)
   (update-manifest app-identifier version 7 'stable
                    "2026-10-09T00:00:00Z" "0.0.0" #f #t 100 artifacts))
 
-(test-case "platform symbols match rivet release manifests"
+(test-case "platform symbols match compatible schema-1 release manifests"
   (case (system-type 'os)
     [(macosx) (check-equal? (platform-symbol) 'macos)]
     [(windows) (check-equal? (platform-symbol) 'windows)]
