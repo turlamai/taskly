@@ -1,5 +1,5 @@
 // Candidate-only workspace. Real Racket state, no local demo fallback.
-import { createPlanningCandidate, planningCandidateStatus, planningSelection, planningStartup, onEngineChanged, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
+import { createPlanningCandidate, planningCandidateStatus, planningSelection, planningStartup, onEngineChanged, type DatabaseOwner, type PlanningCandidateClient, type Plan, type PlanningView, type PlanningSnapshot, type PlanningRow, type PlanningDetail, type DetailDraft } from '@taskly/core';
 import '../../../design/prototype/planning.css';
 import { createRefreshQueue } from './planning-refresh';
 import { createDatabaseDialog } from './planning-database';
@@ -21,7 +21,7 @@ const button=(text:string, action:()=>void, cls?:string)=>{const b=el('button',t
 const input=(type:string,value:string)=>{const x=el('input');x.type=type;x.value=value;return x;};
 const field=(name:string,x:HTMLElement)=>{const l=el('label',name);l.append(x);return l;};
 
-export async function bootPlanning():Promise<void>{
+export async function bootPlanning(startupOwner?:DatabaseOwner|'unavailable'):Promise<void>{
   document.body.className='planning';
   document.body.replaceChildren();
   await loadPlanningPreferences();
@@ -53,7 +53,8 @@ export async function bootPlanning():Promise<void>{
   let api:PlanningCandidateClient;
   let boundGeneration:number;
   try {
-    const owner=await planningStartup.owner();
+    if(startupOwner==='unavailable'){unavailable('unavailable');return;}
+    const owner=startupOwner??await planningStartup.owner();
     if(owner==='planning'){
       const activation=await planningStartup.activate();
       if(activation.mode!=='active'){unavailable(activation.mode);return;}

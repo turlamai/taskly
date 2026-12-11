@@ -1,5 +1,5 @@
 #lang racket/base
-;; Development route only, on the persistent business worker. Both
+;; Planning route on the persistent business worker. Both
 ;; database and selection-file paths are configured exclusively by host.
 (require racket/path "../racket/taskly/planning-manager.rkt"
          "../racket/taskly/planning-startup.rkt"
@@ -37,23 +37,37 @@
                file (path-string? file) (complete-path? file) root)
     (error 'planning "Exclusive planning requires trusted selection and lease configuration."))
   (values (path->complete-path file) root))
-(define (candidate-enter-exclusive! c)
-  (define-values (file root) (exclusive-configuration))
+(define (candidate-enter-exclusive! c #:product-config [config #f])
+  (define-values (file root)
+    (if config
+        (begin
+          (unless (and (list? config) (= (length config) 2)
+                       (andmap (lambda (p) (and (path-string? p) (complete-path? p))) config))
+            (error 'planning "Invalid trusted product configuration."))
+          (values (path->complete-path (car config)) (path->complete-path (cadr config))))
+        (exclusive-configuration)))
   (ensure-manager! c file root)
-  (set-candidate-exclusive?! c #t)
+  (set-candidate-exclusive?! c (if config 'product #t))
   (void))
+(define (product? c) (eq? (candidate-exclusive? c) 'product))
 (define (check-exclusive! c)
-  (when (candidate-exclusive? c)
+  (when (and (candidate-exclusive? c) (not (product? c)))
     (define-values (file root) (exclusive-configuration))
     (check-configuration! c file root)))
+;; Only a trusted host may install fixed product configuration. Environment
+;; variables, browser payloads and the acceptance gate cannot override it.
+(define (candidate-config c)
+  (if (product? c)
+      (values #t #f (candidate-selection-file c) (candidate-lease-root c))
+      (let* ([gate? (equal? (getenv "TASKLY_E2E") "1")]
+             [path (and gate? (env-path "TASKLY_PLANNING_CANDIDATE"))]
+             [file (and gate? (env-path "TASKLY_PLANNING_SELECTION"))])
+        (values gate? path file (and (or path file) (configured-planning-lease-root))))))
 (define (candidate-dispatch! c method args)
   (check-exclusive! c)
-  (define gate? (equal? (getenv "TASKLY_E2E") "1"))
-  (define path (and gate? (env-path "TASKLY_PLANNING_CANDIDATE")))
-  (define file (and gate? (env-path "TASKLY_PLANNING_SELECTION")))
+  (define-values (gate? path file root) (candidate-config c))
   (define enabled? (or path file))
   (define m (candidate-manager c))
-  (define root (and enabled? (configured-planning-lease-root)))
   (when enabled? (check-configuration! c file root))
   (cond
     [(equal? method "startup-activate")
@@ -120,13 +134,11 @@
 ;; cannot supply target; the dialog returns it to the host directly.
 (define (bound-manager c)
   (check-exclusive! c)
-  (unless (equal? (getenv "TASKLY_E2E") "1")
-    (error 'planning "Planning candidate is disabled."))
-  (define path (env-path "TASKLY_PLANNING_CANDIDATE"))
-  (define file (env-path "TASKLY_PLANNING_SELECTION"))
+  (define-values (gate? path file root) (candidate-config c))
+  (unless gate? (error 'planning "Planning candidate is disabled."))
   (define m (candidate-manager c))
   (when (or path file)
-    (check-configuration! c file (configured-planning-lease-root)))
+    (check-configuration! c file root))
   (unless (and (or path file) m
                (let ([active (planning-selection-path (planning-manager-state m))])
                  (and active (or (not path) (equal? path active)))))
@@ -140,11 +152,10 @@
 ;; environment DB override. It can initialize before any database opens.
 (define (selection-manager c)
   (check-exclusive! c)
-  (define file (env-path "TASKLY_PLANNING_SELECTION"))
-  (unless (and (equal? (getenv "TASKLY_E2E") "1")
-               file (not (env-path "TASKLY_PLANNING_CANDIDATE")))
+  (define-values (gate? path file root) (candidate-config c))
+  (unless (and gate? file (not path))
     (error 'planning "Interactive planning selection is unavailable."))
-  (ensure-manager! c file (configured-planning-lease-root)))
+  (ensure-manager! c file root))
 
 (define (selection-state/json s)
   (hasheq 'available #t 'selected (and (planning-selection-path s) #t)
@@ -154,9 +165,8 @@
   (selection-state/json (planning-manager-select! (selection-manager c) generation target)))
 
 (define (copy-manager c)
-  (if (env-path "TASKLY_PLANNING_CANDIDATE")
-      (bound-manager c)
-      (selection-manager c)))
+  (define-values (_gate? path _file _root) (candidate-config c))
+  (if path (bound-manager c) (selection-manager c)))
 (define (candidate-copy-check! c generation)
   (planning-manager-select! (copy-manager c) generation)
   #t)

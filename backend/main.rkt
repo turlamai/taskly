@@ -26,14 +26,17 @@
          racket/port
          json
          "../racket/taskly/config.rkt" ; read-config / config-language (host prefs)
+         (only-in "../racket/taskly/paths.rkt" taskly-directory
+                  product-planning-selection-file product-planning-lease-root)
          "../racket/taskly/version.rkt"
          ;; Static require embeds the business functions in packaged builds.
          (prefix-in engine: "../racket/taskly/backend.rkt")
-         "business-api.rkt")
+         "business-api.rkt"
+         "planning-reminder-delivery.rkt")
 
 ;; The route list schema tooling reads (glaze.rktd points here).
 ;; The route schema can load without starting a window.
-(provide api start-engine!
+(provide api start-engine! start-product-engine!
          event-bus
          install-host! host-teardown!
          host-open-capture! host-capture-window host-shortcut-registered?
@@ -320,8 +323,8 @@
    (when (and wv (not (webview-closed? wv))) (webview-close wv))
    #t]
 
-  ;; Development candidate only. Uses the existing authenticated Glaze
-  ;; carrier and the persistent business worker. No path from the page.
+  ;; Uses the existing authenticated Glaze carrier and persistent worker.
+  ;; Product reminders are exclusively polled by the host, not a page.
   [(POST "api/host/planning_candidate" #:returns GValue)
    (planningCandidate [method GString] [args GValue])
    (cond
@@ -330,7 +333,14 @@
      [(equal? method "upgrade-copy") (host-planning-copy! 'upgrade args)]
      [(equal? method "select-database") (host-planning-select! args)]
      [(equal? method "prepare-new") (host-planning-new! args)]
-     [else (planning-candidate/json method args)])]
+     [(and (product-worker?) (member method '("reminders" "reminder-ack")))
+      (bad-param "Product reminder delivery is host-owned.")]
+     [else
+      (define result (planning-candidate/json method args))
+      (when (and (equal? method "startup-activate")
+                 (equal? (hash-ref result 'mode #f) "active"))
+        (wake-product-reminders!))
+      result])]
 
   ;; ---- acceptance harness gate (#141 slice 5) ------------------------
   ;; The web UI carries an in-page journey harness (#e2e) because glaze
@@ -517,7 +527,8 @@
 ;; In-page journey reports + the few filesystem probes the database
 ;; lifecycle scenarios need (missing-file recovery, invalid backup).
 ;; Everything here refuses to run unless TASKLY_E2E=1.
-(define (e2e-enabled?) (equal? (getenv "TASKLY_E2E") "1"))
+(define (e2e-enabled?)
+  (and (not (product-worker?)) (equal? (getenv "TASKLY_E2E") "1")))
 (define e2e-reports (box '()))
 (define e2e-next-pick (box #f))
 
@@ -525,7 +536,7 @@
 ;; stage_pick) answers the next pick so the dialog flow runs end-to-end
 ;; without an OS modal; production always opens the real picker.
 (define (consume-staged-pick!)
-  (define p (unbox e2e-next-pick))
+  (define p (and (e2e-enabled?) (unbox e2e-next-pick)))
   (cond
     [(pair? p)
      (set-box! e2e-next-pick (and (pair? (cdr p)) (cdr p)))
@@ -541,7 +552,7 @@
 ;; Same route signature; the destination is chosen only by the native
 ;; host. The worker is not blocked waiting on the OS dialog.
 (define (planning-file-generation args)
-  (require-e2e!)
+  (unless (product-worker?) (require-e2e!))
   (unless (and (hash? args) (= (hash-count args) 2)
                (hash-has-key? args 'generation)
                (let ([payload (hash-ref args 'payload #f)])
@@ -605,6 +616,7 @@
      '()))
   (if (path-string? target)
       (let ([state (planning-candidate-select! generation target)])
+        (wake-product-reminders!)
         (hasheq 'status "selected" 'generation (hash-ref state 'generation)))
       (hasheq 'status "cancelled")))
 
@@ -671,12 +683,56 @@
      (hasheq 'exists (file-exists? data))]
     [else (bad-param (format "e2e_fs: unknown op ~v" op))]))
 
+;; Product reminder timer is independent of page visibility and the
+;; window count. Native notification work never holds the business worker.
+(define reminder-wake (make-semaphore 0))
+(define reminder-stop (box #f))
+(define reminder-thread (box #f))
+(define reminder-custodian (box #f))
+(define (wake-product-reminders!)
+  (when (product-worker?) (semaphore-post reminder-wake)))
+(define (start-product-reminders!)
+  (when (and (product-worker?) (not (unbox reminder-thread)))
+    (set-box! reminder-stop #f)
+    (define owner (make-custodian))
+    (set-box! reminder-custodian owner)
+    (define tick
+      (make-planning-reminder-tick
+       planning-candidate/json
+       (lambda (title body) (notify! title body))
+       (lambda () (config-language (read-config)))))
+    (set-box! reminder-thread
+              (parameterize ([current-custodian owner])
+                (thread
+                 (lambda ()
+                   (let loop ()
+                     (unless (unbox reminder-stop)
+                       (with-handlers ([exn:fail? (lambda (_) (log-warning "Planning reminder poll failed."))])
+                         (tick))
+                       (unless (unbox reminder-stop)
+                         (sync/timeout 60 reminder-wake)
+                         ;; Collapse redundant activation wakeups.
+                         (let drain ()
+                           (when (semaphore-try-wait? reminder-wake) (drain)))
+                         (loop))))))))))
+(define (stop-product-reminders!)
+  (define running (unbox reminder-thread))
+  (when running
+    (set-box! reminder-stop #t)
+    (semaphore-post reminder-wake)
+    ;; Do not block shutdown indefinitely on an OS notification command.
+    (sync/timeout 3 running)
+    (custodian-shutdown-all (unbox reminder-custodian))
+    (set-box! reminder-thread #f)
+    (set-box! reminder-custodian #f)))
+
 ;; Called from #:on-ready (app entry and verifier): remember the window,
 ;; install the tray and register the recorded accelerator.
 (define (install-host! wv url)
   (set-box! main-wv wv)
   (set-box! base-url url)
   (set-box! host-app (current-app))
+  (start-product-reminders!)
   (define strings (host-strings))
   (when (tray-supported?)
     (with-handlers ([exn:fail? (lambda (_) (void))]) ; tray loss never blocks startup
@@ -698,6 +754,7 @@
     (host-apply-shortcut! (config-ref (read-config) "global-quick-add" ""))))
 
 (define (host-teardown!)
+  (stop-product-reminders!)
   (close-planning-candidate!)
   (hotkey-unregister-all!)
   (define t (unbox tray-handle))
@@ -708,6 +765,16 @@
 ;; module still uses legacy; a second call must not hide a mode mismatch.
 (define (start-engine! #:database-owner [owner 'legacy])
   (start-business-worker! #:database-owner owner))
+
+;; Trusted entry for the product-mode verifier and eventual desktop cutover.
+;; Never set TASKLY_E2E. Selection/lease paths are independent of overrides.
+(define (start-product-engine!)
+  (define dir (path->complete-path (taskly-directory)))
+  (when (link-exists? dir) (error 'taskly "Invalid product data directory."))
+  (make-directory* dir)
+  (start-business-worker! #:database-owner 'planning
+                          #:product-config (list (product-planning-selection-file)
+                                                 (product-planning-lease-root))))
 
 (module+ main
   (start-engine!)

@@ -597,3 +597,37 @@ only to coordinate phases through the existing host-gated reports; normal
 pages remain inert. Native picker results are staged via the existing
 test seam, not actual OS dialog automation. HTTP carrier and visual
 qualification limitations remain as above.
+
+### Product startup separation (release candidate)
+
+The trusted desktop host can start an exclusive product worker using fixed
+application-home planning-selection.json and planning-locks paths. This
+does not enable the acceptance gate. Environment path overrides and
+TASKLY_E2E cannot change the product binding or enable test filesystem
+operations, reports or staged picker responses. Product file operations
+retain the existing generation-bound native picker contract. The normal
+page asks for the immutable owner before starting any task-store logic;
+only explicit legacy ownership permits the legacy store. A failed owner
+read shows the existing recovery canvas. This slice establishes the
+product entry but does not yet change the packaged entry's default owner.
+The CLI shared default lease path, ordinary native-carrier verification,
+settings/reminder delivery and release checks remain cutover gates.
+
+### Product reminder delivery candidate
+
+The product host owns one reminder timer (60 seconds, plus activation
+and selection wakeups), independent of the number or visibility of windows.
+Use the bound generation and existing core decision/acknowledgement
+methods. The first successful poll per generation is a startup poll.
+Acknowledge attempted before calling the pinned Glaze notify! API, then
+delivered (native mechanism ran, not proof of display) or failed.
+Refused/stale acknowledgements prevent further sends from that batch;
+never replay an emitted token. A notification failure disables delivery
+for the process and records failure for the rest of the already-emitted
+batch where possible. No OS call blocks the database worker. A handoff
+already in progress can finish during a database switch; its stale
+acknowledgement cannot affect the new session. Product page reminder
+poll/ack requests are refused; the host is the only poller. Teardown
+stops the timer and bounds waiting for OS delivery. Legacy production
+entry remains unchanged until cutover. Injected handoff tests qualify
+logic, not permission, actual OS display, sleep or exit delivery.

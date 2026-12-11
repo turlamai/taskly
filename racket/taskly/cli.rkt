@@ -667,6 +667,9 @@
 ;; `Cannot open database: <path> (<detail>)` — CLI-SPEC pins the prefix.
 (define (open-cli-database flags)
   (define override (flag flags 'db))
+  (when (and (not override) (product-planning-selection-present?))
+    (raise-taskly 'database 4
+                  "Planning selection exists; use an explicit --db PATH or planning --selection FILE."))
   (define resolved
     (or override
         (let ([config (read-config)])

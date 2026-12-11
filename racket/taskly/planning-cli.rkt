@@ -5,7 +5,7 @@
 (require db json racket/path racket/string
          "errors.rkt" "planning-session.rkt" "planning-wire.rkt"
          "planning-snapshot-file.rkt" "planning-backup.rkt"
-         "planning-selection-file.rkt" "planning-lease.rkt")
+         "planning-selection-file.rkt" "planning-lease.rkt" "paths.rkt")
 (provide run-planning-cli explicit-v6-file? with-offline-v6-projection
          offline-v6-transition! offline-v6-edit! offline-v6-project!)
 
@@ -49,7 +49,16 @@
                        (bytes=? (subbytes header 0 16) #"SQLite format 3\0")
                        (= 6 (integer-bytes->integer header #f #t 60 64)))))))))
 
-;; The session owns both SQLite and any optional lease. Preserve the
+;; A product CLI always participates in the same local lease as the GUI.
+;; Historical custom roots are retained only for isolated E2E fixtures;
+;; a canonical selection record (even malformed) takes precedence.
+(define (cli-lease-root)
+  (or (and (equal? (getenv "TASKLY_E2E") "1")
+           (not (product-planning-selection-present?))
+           (configured-planning-lease-root))
+      (product-planning-lease-root)))
+
+;; The session owns both SQLite and its lease. Preserve the
 ;; legacy formatter, but never expose a writable connection to it.
 (define (with-planning path proc #:read-only? [read-only? #f]
                        #:on-open-error [on-open-error raise])
@@ -61,20 +70,17 @@
                                          (exn-continuation-marks e) 'database 4)))])
       (assert-offline-file path)
       (open-planning-session path #:read-only? read-only?
-                             #:lease-root (configured-planning-lease-root))))
+                             #:lease-root (cli-lease-root))))
   (dynamic-wind void (lambda () (proc s)) (lambda () (close-planning-session! s))))
 (define (with-offline-v6-projection raw proc on-open-error)
   (with-planning (path->complete-path raw)
     (lambda (s) (planning-legacy-read s proc))
     #:read-only? #t #:on-open-error on-open-error))
-;; Copy sources are outside a session. Keep the optional lease across
+;; Copy sources are outside a session. Keep the lease across
 ;; verification and publication, including failures.
 (define (with-copy-source source proc)
-  (define root (configured-planning-lease-root))
-  (if root
-      (let ([held (acquire-planning-lease! source root)])
-        (dynamic-wind void proc (lambda () (release-planning-lease! held))))
-      (proc)))
+  (define held (acquire-planning-lease! source (cli-lease-root)))
+  (dynamic-wind void proc (lambda () (release-planning-lease! held))))
 (define (offline-v6-transition! raw command id [day #f])
   (with-handlers ([exn:fail:taskly? raise]
                   [exn:fail:sql? (lambda (e) (db-fail (exn-message e)))]

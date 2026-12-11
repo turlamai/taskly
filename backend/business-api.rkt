@@ -161,23 +161,29 @@
 (define worker-lock (make-semaphore 1))
 (define worker (box #f))
 (define worker-owner (box #f))
+(define worker-product-config (box #f))
 ;; A trusted host chooses this once, before the request loop starts.
 ;; The existing default is unchanged. Environment variables alone never
 ;; select the exclusive worker; it is still a development candidate.
-(define (start-business-worker! #:database-owner [owner 'legacy])
-  (unless (memq owner '(legacy planning))
-    (error 'taskly "Unknown database owner."))
+(define (start-business-worker! #:database-owner [owner 'legacy]
+                                #:product-config [product-config #f])
+  (unless (and (memq owner '(legacy planning))
+               (or (not product-config) (eq? owner 'planning)))
+    (error 'taskly "Unknown or incompatible database owner."))
   (call-with-semaphore
    worker-lock
    (lambda ()
-     (when (and (unbox worker) (not (eq? owner (unbox worker-owner))))
-       (error 'taskly "Database owner cannot change within a worker lifetime."))
+     (when (and (unbox worker)
+                (or (not (eq? owner (unbox worker-owner)))
+                    (not (equal? product-config (unbox worker-product-config)))))
+       (error 'taskly "Database owner or configuration cannot change within a worker lifetime."))
      (unless (unbox worker)
        (when (eq? owner 'planning)
          ;; Freeze and validate candidate configuration without opening
          ;; a database; retire the old engine before worker admission.
-         (candidate-enter-exclusive! candidate)
+         (candidate-enter-exclusive! candidate #:product-config product-config)
          (engine:close_database))
+       (set-box! worker-product-config product-config)
        (set-box! worker-owner owner)
        (set-box! worker
          (thread
@@ -187,7 +193,8 @@
               (with-handlers ([exn:fail? (lambda (e) (async-channel-put reply (cons 'error e)))])
                 (async-channel-put reply (cons 'ok (thunk))))
               (loop)))))))))
-(provide start-business-worker! planning-candidate/json close-planning-candidate!
+(define (product-worker?) (and (unbox worker-product-config) #t))
+(provide product-worker? start-business-worker! planning-candidate/json close-planning-candidate!
          planning-candidate-export! planning-candidate-prepare-copy!
          planning-candidate-select! planning-candidate-copy-check! planning-candidate-prepare-new!)
 (define (on-business-worker thunk)
