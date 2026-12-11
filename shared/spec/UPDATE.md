@@ -234,3 +234,17 @@ leaves every other feature fully functional offline.
   selectable in the macOS sheet and the Linux dialog, and the Windows
   dialogs carry a "copy error" button (`updateCopyError`) that puts the
   failure message on the clipboard. A bug report starts from this string.
+
+### Shared desktop update check controller
+
+The desktop settings check is driven by a presentation-neutral controller
+that claims its in-flight slot before any asynchronous preference read.
+Concurrent manual/silent requests are skipped, not queued. Silent mode
+respects the persisted toggle and four-hour stamp; manual mode bypasses
+both. A completed silent network attempt, including a rejected RPC,
+records its completion time best-effort so an offline startup does not
+hammer the feed. The controller publishes only check state and verified
+version metadata from the existing backend RPC; it does not parse or
+verify manifests itself and cannot download or install. The existing
+settings UI consumes it without a layout change. The V6 settings consumer
+and production startup trigger remain separate integration work.
