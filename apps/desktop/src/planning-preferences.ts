@@ -1,6 +1,7 @@
 // Candidate preferences share the application's existing validated
 // settings RPCs. Nothing here opens or selects a database.
 import { getSetting, setSetting } from '@taskly/core';
+import { createPlanningUpdatePanel } from './planning-update-panel';
 type Language='zh'|'en';
 type Appearance='system'|'light'|'dark';
 let language:Language='zh', appearance:Appearance='system';
@@ -23,7 +24,7 @@ const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string):HTMLElement
   const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;
 };
 const option=(value:string,text:string)=>{const o=el('option',text);o.value=value;return o;};
-export function createPlanningSettings(manage?:()=>void){
+export function createPlanningSettings(manage?:()=>void,onOffer?:(available:boolean)=>void){
   const dialog=el('dialog');dialog.id='settingsDialog';dialog.setAttribute('aria-labelledby','settingsTitle');
   const header=el('header'),title=el('h2',tr('设置','Settings'));title.id='settingsTitle';
   const done=el('button',tr('完成','Done'));done.id='planningSettingsDone';done.type='button';header.append(title,done);
@@ -34,13 +35,15 @@ export function createPlanningSettings(manage?:()=>void){
   const note=el('p',tr('语言在下次启动工作台时生效。','Language takes effect the next time the workspace starts.'));note.className='meta-text';
   const outcome=el('p');outcome.id='planningSettingsOutcome';outcome.setAttribute('role','status');
   const db=el('button',tr('管理数据库','Manage database'));db.id='settingsDatabase';db.type='button';db.hidden=!manage;
-  dialog.append(header,themeLabel,langLabel,note,db,outcome);
+  const updatePanel=createPlanningUpdatePanel(tr,onOffer);
+  dialog.append(header,themeLabel,langLabel,note,db,outcome,updatePanel.element);
   let pending=false,ready=false,savedLanguage:Language=language,savedTheme:Appearance=appearance;
   const update=()=>{theme.disabled=lang.disabled=pending||!ready;done.disabled=pending;db.disabled=pending||!manage;};
   const show=()=>{theme.value=savedTheme;lang.value=savedLanguage;};
   async function open(){
     if(dialog.open||pending)return;
     ready=false;pending=true;outcome.textContent=tr('正在读取设置…','Reading preferences…');update();dialog.showModal();
+    void updatePanel.refresh();
     try{
       savedLanguage=validLanguage(await getSetting('language'));savedTheme=validAppearance(await getSetting('theme'));
       appearance=savedTheme;apply();show();ready=true;outcome.textContent='';
@@ -64,5 +67,5 @@ export function createPlanningSettings(manage?:()=>void){
   dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
   db.addEventListener('click',()=>{if(!pending&&manage){dialog.close();manage();}});
   update();
-  return {element:dialog,open};
+  return {element:dialog,open,checkSilently:updatePanel.checkSilently};
 }

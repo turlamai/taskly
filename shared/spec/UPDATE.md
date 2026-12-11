@@ -234,3 +234,39 @@ leaves every other feature fully functional offline.
   selectable in the macOS sheet and the Linux dialog, and the Windows
   dialogs carry a "copy error" button (`updateCopyError`) that puts the
   failure message on the clipboard. A bug report starts from this string.
+
+### Shared desktop update check controller
+
+The desktop settings check is driven by a presentation-neutral controller
+that claims its in-flight slot before any asynchronous preference read.
+Duplicate silent requests and requests during a started network check are
+skipped, not queued. A manual action supersedes an unfinished silent
+preference lookup; the stale lookup cannot start network I/O, publish a
+result or release the manual request's slot. Silent mode
+respects the persisted toggle and four-hour stamp; manual mode bypasses
+both. A completed silent network attempt, including a rejected RPC,
+records its completion time best-effort so an offline startup does not
+hammer the feed. The controller publishes only check state and verified
+version metadata from the existing backend RPC; it does not parse or
+verify manifests itself and cannot download or install. The existing
+settings UI consumes it without a layout change. The V6 settings consumer
+and production startup trigger remain separate integration work.
+
+### V6 settings consumer
+
+The planning settings dialog, including its unbound recovery variant,
+offers app version (no legacy database path), auto-check preference,
+manual check/retry and a separate fixed releases-page action after a
+verified newer version. A failed preference save restores the last
+confirmed setting. The existing Settings entry indicates a verified
+offer while a bound workspace is active. After the first workspace
+refresh an ordinary exclusive planning document runs one silent check;
+the shared controller enforces the persisted four-hour throttle and
+in-flight exclusion. Dedicated real-window verifier URLs do not start
+a live feed request. Silent errors are not surfaced as unsolicited
+notices; manual failure offers retry. The handoff uses the existing
+Taskly HTTPS host whitelist and never starts an install. Recovery
+acceptance verifies the real settings controls and persistent toggle
+while no database is bound; signed-feed correctness remains covered
+by the backend release-update suite. Packaged startup and manual
+network/visual evidence remain required before release.

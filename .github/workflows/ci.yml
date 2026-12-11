@@ -79,6 +79,8 @@ jobs:
         run: node --experimental-strip-types --test apps/desktop/tests/planning-refresh.test.mjs
       - name: Planning recovery presentation
         run: node --experimental-strip-types --test apps/desktop/tests/planning-recovery.test.mjs
+      - name: Shared update check controller
+        run: node --experimental-strip-types --test apps/desktop/tests/update-check.test.mjs
       - name: Type-check
         run: pnpm check
       - name: Build frontend
