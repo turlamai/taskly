@@ -117,4 +117,4 @@
      (check-equal? (file->string metadata) "invalid")
      (check-equal? (car (run-local (list "list" "--json" "--db" (path->string old)))) 0)
      (check-equal? (file->bytes (config-file-path)) config-before))
-   (lambda () (close-planning-candidate!) (delete-directory/files root)))))
+   (lambda () (close-planning-candidate!) (delete-directory/files root))))
