@@ -54,7 +54,7 @@ jobs:
           gh release download "v${VERSION}" -R turlamai/taskly \
             -p "taskly-${VERSION}-linux-${ARCH}.tar.gz" -D . --clobber
           # Generation guard (issue #141): releases published before the
-          # glaze rewrite carry the rivet payload (RivetHost + runtime/),
+          # glaze rewrite carry a retired native-host payload,
           # which the glaze flatpak manifest cannot bundle. Skip the smoke
           # until the first glaze-line release exists; main stays green in
           # the meantime and the leg activates itself on that release.
