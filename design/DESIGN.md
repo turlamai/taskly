@@ -320,3 +320,17 @@ silently; dedicated acceptance URLs remain offline. The recovery
 window exercises the preference and version even with no database.
 No current-version download or install promise. Family visual standard
 unavailable and visual qualification still required.
+
+### Desktop behavior settings checkpoint
+
+Starting 1df869151da6d9a8cc48c8953421a358a1d559f2; policy
+a9186475adfbe13c6b646cd75e9d3b5bcec4ce1e; #169. Extend the existing
+settings prototype/modal with close behavior, installed-build login
+launch and focused shortcut recording, reset, disable. No new design
+tokens. Show confirmed settings and report OS refusal, never a success
+before persistence. Existing native host acquires new shortcut before
+releasing the old one. Recovery verifier exercises close preference,
+development autostart refusal and recording cancellation; legacy
+native verifier also asserts the old working shortcut survives invalid
+input. Actual installed autostart, hotkey trigger and visual review are
+not proved by this test. Family design skill unavailable; draft only.

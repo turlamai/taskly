@@ -165,3 +165,18 @@ $('dbComplete').addEventListener('click',()=>{
  $('planningDownloadUpdate').addEventListener('click',()=>{
    $('planningUpdateStatus').textContent='打开下载页（模拟，不访问网络）。';
  });
+
+ // Desktop preferences prototype only: never touches OS registration.
+ for(const id of ['planningCloseTray','planningAutostart']){
+   $(id).addEventListener('change',()=>{$('planningHostStatus').textContent='设置已保存（模拟）。';});
+ }
+ $('planningShortcutRecord').addEventListener('click',()=>{$('planningHostStatus').textContent='请按组合键（模拟）。';});
+ $('planningShortcutRecord').addEventListener('keydown',e=>{
+   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('planningHostStatus').textContent='已取消（模拟）。';return;}
+   if((e.ctrlKey||e.altKey||e.metaKey)&&e.key.length===1){
+     e.preventDefault();$('planningShortcutValue').textContent='已保存的全局快捷键：'+[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Cmd':'',e.key.toUpperCase()].filter(Boolean).join('+')+'（模拟）';
+     $('planningHostStatus').textContent='设置已保存（模拟）。';
+   }
+ });
+ $('planningShortcutReset').addEventListener('click',()=>{$('planningShortcutValue').textContent='已保存的全局快捷键：Ctrl+Alt+Space（模拟）';});
+ $('planningShortcutClear').addEventListener('click',()=>{$('planningShortcutValue').textContent='已保存的全局快捷键：已禁用（模拟）';});

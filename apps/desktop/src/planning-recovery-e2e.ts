@@ -71,6 +71,20 @@ export async function runRecoveryE2E(day:string,api?:PlanningCandidateClient){
           auto.value=value;auto.dispatchEvent(new Event('change',{bubbles:true}));
           await until(async()=>!auto.disabled&&auto.value===value&&await getSetting('auto-check-updates')===value,'persist auto-check preference');
         }
+        const closeTray=get<HTMLSelectElement>('#planningCloseTray');
+        const autostart=get<HTMLSelectElement>('#planningAutostart');
+        const record=get<HTMLButtonElement>('#planningShortcutRecord');
+        await until(()=>!closeTray.disabled&&!record.disabled,'desktop preferences ready');
+        assert(autostart.disabled,'Development interpreter must not enable login launch');
+        const originalTray=(await getSetting('close-to-tray'))==='0'?'0':'1';
+        for(const value of [originalTray==='1'?'0':'1',originalTray]){
+          closeTray.value=value;closeTray.dispatchEvent(new Event('change',{bubbles:true}));
+          await until(async()=>!closeTray.disabled&&closeTray.value===value&&await getSetting('close-to-tray')===value,'persist close behavior');
+        }
+        const originalShortcut=await getSetting('global-quick-add');
+        record.click();
+        record.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        assert(await getSetting('global-quick-add')===originalShortcut,'Cancelled recording changed preference');
         get<HTMLButtonElement>('#planningSettingsDone').click();
         await until(()=>!get<HTMLDialogElement>('#settingsDialog').open,'settings closed');
         assert(!document.querySelector('.planning-shell,#planningCapture'),'Settings activated a database');
