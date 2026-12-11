@@ -99,9 +99,11 @@ export function createPlanningHostPanel(tr:Translate){
   record.addEventListener('blur',stopRecording);
   record.addEventListener('keydown',e=>{
     if(!recording)return;
+    // Tab and Shift+Tab must remain normal keyboard navigation.
+    if(e.key==='Tab'){stopRecording();return;}
     e.preventDefault();e.stopPropagation();
     if(e.key==='Escape'){stopRecording();return;}
-    if(e.isComposing||e.repeat||['Control','Alt','Shift','Meta','CapsLock','Tab','Process'].includes(e.key))return;
+    if(e.isComposing||e.repeat||['Control','Alt','Shift','Meta','CapsLock','Process'].includes(e.key))return;
     if(!e.ctrlKey&&!e.altKey&&!e.metaKey){status.textContent=tr('请至少使用 Ctrl、Alt 或 Cmd。','Use Ctrl, Alt or Cmd.');return;}
     const key=keyNames[e.key]??(e.key.length===1?e.key.toUpperCase():e.key);
     void saveShortcut([e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Cmd':'',key].filter(Boolean).join('+'));
@@ -109,5 +111,5 @@ export function createPlanningHostPanel(tr:Translate){
   reset.addEventListener('click',()=>void saveShortcut(defaultShortcut));
   clear.addEventListener('click',()=>void saveShortcut(''));
   render();
-  return {element:section,refresh};
+  return {element:section,refresh,stopRecording};
 }

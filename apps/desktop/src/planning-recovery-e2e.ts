@@ -82,11 +82,29 @@ export async function runRecoveryE2E(day:string,api?:PlanningCandidateClient){
           await until(async()=>!closeTray.disabled&&closeTray.value===value&&await getSetting('close-to-tray')===value,'persist close behavior');
         }
         const originalShortcut=await getSetting('global-quick-add');
-        record.click();
-        record.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        const idleLabel=record.textContent;
+        function beginRecording(){
+          record.focus();record.click();
+          assert(record.textContent!==idleLabel,'Recorder did not enter recording state');
+        }
+        beginRecording();
+        const escapeKey=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+        record.dispatchEvent(escapeKey);
+        assert(escapeKey.defaultPrevented&&record.textContent===idleLabel,'Escape did not cancel recording');
+        for(const shiftKey of [false,true]){
+          beginRecording();
+          const tabKey=new KeyboardEvent('keydown',{key:'Tab',shiftKey,bubbles:true,cancelable:true});
+          record.dispatchEvent(tabKey);
+          assert(!tabKey.defaultPrevented&&record.textContent===idleLabel,'Tab navigation trapped by recorder');
+        }
+        beginRecording();
+        closeTray.focus();
+        assert(record.textContent===idleLabel,'Focus loss did not cancel recording');
         assert(await getSetting('global-quick-add')===originalShortcut,'Cancelled recording changed preference');
+        beginRecording();
         get<HTMLButtonElement>('#planningSettingsDone').click();
-        await until(()=>!get<HTMLDialogElement>('#settingsDialog').open,'settings closed');
+        await until(()=>!get<HTMLDialogElement>('#settingsDialog').open&&record.textContent===idleLabel,'settings closed and recording cancelled');
+        assert(await getSetting('global-quick-add')===originalShortcut,'Closing settings changed shortcut');
         assert(!document.querySelector('.planning-shell,#planningCapture'),'Settings activated a database');
         await report('invalid-ready',true,'retry-only malformed selection, About and update preference verified');
         await waitSignal('repair');

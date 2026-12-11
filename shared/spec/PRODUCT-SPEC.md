@@ -638,6 +638,8 @@ The existing planning settings modal exposes shared close-to-tray
 preference, native login launch (only installed builds can change it),
 and global capture accelerator. Shortcut recording is scoped to its
 focused button; Escape, focus loss, or closing the dialog cancels.
+Tab and Shift+Tab cancel recording without preventing normal focus
+traversal. Escape during recording does not close the dialog.
 Require Ctrl/Alt/Cmd, ignore composition and bare modifiers, use the
 existing host parser/registration route. Register before persisting the
 canonical accelerator; report rejection without changing the recorded
