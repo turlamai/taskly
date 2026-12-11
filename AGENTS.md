@@ -48,7 +48,7 @@ Taskly 是基于 Glaze 的待办应用（monorepo）：**独立 Racket 业务层
 | glaze 适配器 + 薄宿主 | Racket（glaze pin） | `backend/` | ✅ 三平台 CI + 真窗 verify |
 | Web UI（唯一界面） | TypeScript + Vite | `apps/desktop/`（+ `packages/core/` 生成客户端） | ✅ 三平台真窗 §6 全旅程 |
 
-`packages/core/src/rpc.ts` 由 `scripts/gen-rpc-types.py` 从 `glaze-schema.json` 生成，`glaze-schema.json` 由 `raco glaze schema write` 生成，**都不要手改**；`scripts/check-rpc-surface.py` 门禁路由/生成客户端/契约三者对齐。架构决策记录：`ARCHITECTURE.md`；三平台原生宿主迁移史只在 git 历史（原生线止于 `51c9c1c`，glaze 换线见 issue #141）。发现 rivet/glaze 能力缺口直接提上游 issue/PR。
+`packages/core/src/rpc.ts` 由 `scripts/gen-rpc-types.py` 从 `glaze-schema.json` 生成，`glaze-schema.json` 由 `raco glaze schema write` 生成，**都不要手改**；`scripts/check-rpc-surface.py` 门禁路由/生成客户端/契约三者对齐。架构决策记录：`ARCHITECTURE.md`；三平台原生宿主迁移史只在 git 历史（原生线止于 `51c9c1c`，glaze 换线见 issue #141）。桌面发现 Glaze 能力缺口直接提上游 issue/PR；独立 Apple 原生线按 #168 处理。
 
 ## 快速命令
 
@@ -112,7 +112,7 @@ required suite 只要在声明平台未执行、超时、失败或没有生成�
 - **DB schema**：加列/迁移必须 bump `user_version` + 更新 DATA-FORMAT.md（核心只有 `racket/taskly/db.rkt` 一个实现）
 - **CLI JSON**：task 对象 `id, listId, listName, text, completed, dueDate, dueTime, notes, createdAt`（null 省略、2 空格缩进、非 ASCII `\uXXXX` 转义）；错误走 stderr `{"ok":false,"error":…,"exitCode":N}`
 - **RPC 契约**：改 `backend.rkt` 的 RPC/事件 → `scripts/gen-rpc-types.py` + `raco glaze schema write` 重生成客户端与基线 → `scripts/check-rpc-surface.py` 与 `raco glaze schema check --json` 门禁 → 适配器路由 1:1 对齐
-- **提醒 staged**（#131）：reminder 字段仅 staged UI，不做 OS 通知调度；将来恢复通知时权限拒绝/传输失败不得崩溃（0.6.1 macOS 崩溃事故是永久回归教训）
+- **提醒**：旧发布线仅持久化字段；V6 产品宿主已接入 Glaze 通知调度候选，系统实际显示仍需验证；权限拒绝/传输失败不得崩溃或重复重试（0.6.1 macOS 崩溃事故是永久回归教训）
 - **`~/.taskly/` 路径约定**：GUI/CLI/云盘同步都依赖它
 
 ## 项目结构
