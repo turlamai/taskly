@@ -1,6 +1,6 @@
 // Separate recovery journey. URL alone cannot enable these actions.
 // Host reports coordinate staged native picker results across real reloads.
-import { apiPost, planningStartup, type PlanningCandidateClient } from '@taskly/core';
+import { apiPost, planningStartup, appInfo, getSetting, type PlanningCandidateClient } from '@taskly/core';
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 function assert(ok:unknown,message:string):asserts ok {if(!ok)throw new Error(message);}
 async function until(test:()=>boolean|Promise<boolean>,label:string){
@@ -59,7 +59,22 @@ export async function runRecoveryE2E(day:string,api?:PlanningCandidateClient){
         assert(mode==='selection-invalid','Expected malformed selection');
         assert(!document.querySelector('#databaseGateOpen'),'Malformed selection permits management');
         assert(!!document.querySelector('#planningSettingsOpen'),'Settings unavailable while unbound');
-        await report('invalid-ready',true,'retry-only malformed selection');
+        // Exercise the real settings controls even while the selection is
+        // malformed; use the same preference RPC as ordinary users.
+        get<HTMLButtonElement>('#planningSettingsOpen').click();
+        const version=(await appInfo()).version;
+        const auto=get<HTMLSelectElement>('#planningAutoUpdate');
+        await until(()=>!auto.disabled&&get('#planningVersion').textContent?.includes(version)===true,'unbound About and auto-check');
+        const previous=await getSetting('auto-check-updates');
+        const original=previous==='0'?'0':'1';
+        for(const value of [original==='1'?'0':'1',original]){
+          auto.value=value;auto.dispatchEvent(new Event('change',{bubbles:true}));
+          await until(async()=>!auto.disabled&&auto.value===value&&await getSetting('auto-check-updates')===value,'persist auto-check preference');
+        }
+        get<HTMLButtonElement>('#planningSettingsDone').click();
+        await until(()=>!get<HTMLDialogElement>('#settingsDialog').open,'settings closed');
+        assert(!document.querySelector('.planning-shell,#planningCapture'),'Settings activated a database');
+        await report('invalid-ready',true,'retry-only malformed selection, About and update preference verified');
         await waitSignal('repair');
         get<HTMLButtonElement>('#databaseGateRetry').click();
         return;

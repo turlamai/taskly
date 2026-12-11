@@ -153,3 +153,15 @@ $('dbComplete').addEventListener('click',()=>{
   $('databaseOutcome').textContent=action==='select'?'数据库已打开（模拟）。':action==='export'?'备份已导出（模拟）。':action==='new'?'新数据库已创建（模拟）。请选择打开数据库，才会切换。':'新副本已准备（模拟）。请选择打开数据库，才会切换。';
   $('dbSelect').focus();
 });
+
+ // About/update prototype: demonstration only, no network or browser handoff.
+ $('planningAutoUpdate').addEventListener('change',()=>{
+   $('planningUpdateStatus').textContent='自动检查设置已保存（模拟）。';
+ });
+ $('planningCheckUpdate').addEventListener('click',()=>{
+   $('planningUpdateStatus').textContent='发现新版本（模拟）。请前往下载页。';
+   $('planningDownloadUpdate').hidden=false;
+ });
+ $('planningDownloadUpdate').addEventListener('click',()=>{
+   $('planningUpdateStatus').textContent='打开下载页（模拟，不访问网络）。';
+ });

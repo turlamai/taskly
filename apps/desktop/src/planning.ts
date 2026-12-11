@@ -43,8 +43,10 @@ export async function bootPlanning(startupOwner?:DatabaseOwner|'unavailable'):Pr
     }
     const retry=button(tr('重新检查','Retry'),()=>location.reload(),info.action==='retry'?'primary-action':undefined);
     retry.id='databaseGateRetry';gate.append(retry);
-    const settings=createPlanningSettings(manage);
     const settingsOpen=button(tr('设置','Settings'),()=>void settings.open());
+    const settings=createPlanningSettings(manage,available=>{
+      settingsOpen.textContent=available?tr('设置 · 有更新','Settings · Update'):tr('设置','Settings');
+    });
     settingsOpen.id='planningSettingsOpen';gate.append(settingsOpen);document.body.append(settings.element);
     if(new URLSearchParams(location.search).get('recovery-e2e')==='1'){
       void import('./planning-recovery-e2e').then(({runRecoveryE2E})=>runRecoveryE2E(day()));
@@ -52,10 +54,12 @@ export async function bootPlanning(startupOwner?:DatabaseOwner|'unavailable'):Pr
   }
   let api:PlanningCandidateClient;
   let boundGeneration:number;
+  let exclusiveOwner=false;
   try {
     if(startupOwner==='unavailable'){unavailable('unavailable');return;}
     const owner=startupOwner??await planningStartup.owner();
     if(owner==='planning'){
+      exclusiveOwner=true;
       const activation=await planningStartup.activate();
       if(activation.mode!=='active'){unavailable(activation.mode);return;}
       boundGeneration=activation.generation;
@@ -100,8 +104,10 @@ export async function bootPlanning(startupOwner?:DatabaseOwner|'unavailable'):Pr
   const database=createDatabaseDialog({api,generation:boundGeneration});
   const databaseOpen=button(tr('数据库','Database'),()=>{if(!busy)void database.open();});
   databaseOpen.id='databaseOpen';
-  const settings=createPlanningSettings(()=>void database.open());
   const settingsOpen=button(tr('设置','Settings'),()=>{if(!busy&&!database.element.open)void settings.open();});
+  const settings=createPlanningSettings(()=>void database.open(),available=>{
+    settingsOpen.textContent=available?tr('设置 · 有更新','Settings · Update'):tr('设置','Settings');
+  });
   settingsOpen.id='planningSettingsOpen';
   const header=el('header',undefined,'workspace-head'),headerText=el('div'),headerActions=el('div',undefined,'header-actions');
   headerText.append(heading,summary);headerActions.append(databaseOpen,settingsOpen);header.append(headerText,headerActions);
@@ -264,7 +270,13 @@ export async function bootPlanning(startupOwner?:DatabaseOwner|'unavailable'):Pr
   };
   window.addEventListener('pagehide',pageHide);
   await run(refresh);
-  if(new URLSearchParams(location.search).get('recovery-e2e')==='1'){
+  // Ordinary bound planning documents only. Dedicated verifier journeys
+  // exercise preferences without contacting the live signed feed.
+  const query=new URLSearchParams(location.search);
+  if(exclusiveOwner&&!['recovery-e2e','exclusive-e2e','planning-e2e'].some(key=>query.has(key))){
+    void settings.checkSilently();
+  }
+  if(query.get('recovery-e2e')==='1'){
     const {runRecoveryE2E}=await import('./planning-recovery-e2e');void runRecoveryE2E(day(),api);
   }else if(new URLSearchParams(location.search).get('exclusive-e2e')==='1'){
     const { runExclusiveWorkspaceE2E }=await import('./planning-exclusive-e2e');void runExclusiveWorkspaceE2E(day(),api);

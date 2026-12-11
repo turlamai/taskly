@@ -306,3 +306,17 @@ Starting #186 9152f1247b2162853a6216d36e7f406731dc4e02, central revision b37c581
 ### Exclusive recovery integration checkpoint
 
 Starting 70480ade3db4d3b4c757318e1821ca14bb427026; policy 6abf76568fafb39d8c216b3ee7ad79a58e12dba7. Reuse #186 b1a49794 prototype (matching original baseline) and database/preferences components; retain current exclusive ownership, atomic capture, refresh queue and acceptance suites. State-aware validated activation now occurs in the planning page. The exclusive real-window verifier no longer preactivates. Candidate only; family visual standard unavailable, no visual signoff or production change. Further recovery-window journeys required.
+
+### V6 About and update integration checkpoint
+
+Starting bd31d08c7645026bf10dd0f1e4231117a658f0a5; central policy
+6abf76568fafb39d8c216b3ee7ad79a58e12dba7; #169. Extend the existing
+settings modal and prototype with About version, auto-check setting,
+check/retry and fixed release-page handoff. No new geometry or design
+tokens; use the existing dialog, labels, controls and status semantics.
+Use the shared update-check coordinator and existing host-validated
+RPC, not a second updater. The ordinary bound V6 startup checks
+silently; dedicated acceptance URLs remain offline. The recovery
+window exercises the preference and version even with no database.
+No current-version download or install promise. Family visual standard
+unavailable and visual qualification still required.

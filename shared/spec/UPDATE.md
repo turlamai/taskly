@@ -248,3 +248,22 @@ version metadata from the existing backend RPC; it does not parse or
 verify manifests itself and cannot download or install. The existing
 settings UI consumes it without a layout change. The V6 settings consumer
 and production startup trigger remain separate integration work.
+
+### V6 settings consumer
+
+The planning settings dialog, including its unbound recovery variant,
+offers app version (no legacy database path), auto-check preference,
+manual check/retry and a separate fixed releases-page action after a
+verified newer version. A failed preference save restores the last
+confirmed setting. The existing Settings entry indicates a verified
+offer while a bound workspace is active. After the first workspace
+refresh an ordinary exclusive planning document runs one silent check;
+the shared controller enforces the persisted four-hour throttle and
+in-flight exclusion. Dedicated real-window verifier URLs do not start
+a live feed request. Silent errors are not surfaced as unsolicited
+notices; manual failure offers retry. The handoff uses the existing
+Taskly HTTPS host whitelist and never starts an install. Recovery
+acceptance verifies the real settings controls and persistent toggle
+while no database is bound; signed-feed correctness remains covered
+by the backend release-update suite. Packaged startup and manual
+network/visual evidence remain required before release.
