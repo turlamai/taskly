@@ -170,11 +170,31 @@ $('dbComplete').addEventListener('click',()=>{
  for(const id of ['planningCloseTray','planningAutostart']){
    $(id).addEventListener('change',()=>{$('planningHostStatus').textContent='设置已保存（模拟）。';});
  }
- $('planningShortcutRecord').addEventListener('click',()=>{$('planningHostStatus').textContent='请按组合键（模拟）。';});
+ let shortcutRecording=false;
+ function stopShortcutRecording(){
+   if(!shortcutRecording)return;
+   shortcutRecording=false;
+   $('planningShortcutRecord').textContent='录制快捷键';
+   $('planningHostStatus').textContent='已取消（模拟）。';
+ }
+ $('planningShortcutRecord').addEventListener('click',()=>{
+   if(shortcutRecording){stopShortcutRecording();return;}
+   shortcutRecording=true;
+   $('planningShortcutRecord').textContent='请按组合键，Esc 取消';
+   $('planningHostStatus').textContent='请按组合键（模拟）。';
+ });
+ $('planningShortcutRecord').addEventListener('blur',stopShortcutRecording);
+ $('settingsDialog').addEventListener('close',stopShortcutRecording);
  $('planningShortcutRecord').addEventListener('keydown',e=>{
-   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('planningHostStatus').textContent='已取消（模拟）。';return;}
+   if(!shortcutRecording)return;
+   if(e.key==='Tab'){stopShortcutRecording();return;}
+   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();stopShortcutRecording();return;}
+   if(e.isComposing||e.repeat)return;
    if((e.ctrlKey||e.altKey||e.metaKey)&&e.key.length===1){
-     e.preventDefault();$('planningShortcutValue').textContent='已保存的全局快捷键：'+[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Cmd':'',e.key.toUpperCase()].filter(Boolean).join('+')+'（模拟）';
+     e.preventDefault();e.stopPropagation();
+     shortcutRecording=false;
+     $('planningShortcutRecord').textContent='录制快捷键';
+     $('planningShortcutValue').textContent='已保存的全局快捷键：'+[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Cmd':'',e.key.toUpperCase()].filter(Boolean).join('+')+'（模拟）';
      $('planningHostStatus').textContent='设置已保存（模拟）。';
    }
  });
