@@ -20,22 +20,29 @@ const viewOf = (state: UpdateState, error: string | null = null,
   Object.freeze({ state, error, version, publishedAt });
 export function createUpdateCheck(deps: Dependencies) {
   let current = viewOf('idle');
-  let busy = false, count = 0, lastAttempt = 0;
+  let phase: 'idle' | 'preferences' | 'network' = 'idle';
+  let requestId = 0, count = 0, lastAttempt = 0;
   const publish = (next: Readonly<UpdateView>) => {
     current = next;
     deps.changed();
   };
   async function check(reason: 'manual' | 'silent'): Promise<'checked' | 'skipped'> {
-    if (busy) return 'skipped';
-    busy = true; // before any await, including silent preference checks
+    // A manual click can supersede a silent preference read, but never
+    // a network request already started. The superseded read cannot publish
+    // or clear the new request's slot when its RPC finally returns.
+    if (phase === 'network' || (phase === 'preferences' && reason === 'silent')) return 'skipped';
+    const id = ++requestId;
+    phase = reason === 'silent' ? 'preferences' : 'network';
     try {
       if (reason === 'silent') {
         try {
-          if (await deps.getSetting('auto-check-updates') === '0') return 'skipped';
+          const enabled = await deps.getSetting('auto-check-updates');
+          if (id !== requestId || enabled === '0') return 'skipped';
           const last = Number(await deps.getSetting('last-update-check')) || 0;
-          if (deps.now() - last < throttle) return 'skipped';
+          if (id !== requestId || deps.now() - last < throttle) return 'skipped';
         } catch { return 'skipped'; }
       }
+      phase = 'network';
       count++;
       publish(viewOf('checking'));
       let result: Readonly<UpdateView>;
@@ -59,7 +66,7 @@ export function createUpdateCheck(deps: Dependencies) {
       publish(result);
       return 'checked';
     } finally {
-      busy = false;
+      if (id === requestId) phase = 'idle';
     }
   }
   return { check, view: () => current, attempts: () => count, lastAttempt: () => lastAttempt };

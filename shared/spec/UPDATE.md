@@ -239,7 +239,10 @@ leaves every other feature fully functional offline.
 
 The desktop settings check is driven by a presentation-neutral controller
 that claims its in-flight slot before any asynchronous preference read.
-Concurrent manual/silent requests are skipped, not queued. Silent mode
+Duplicate silent requests and requests during a started network check are
+skipped, not queued. A manual action supersedes an unfinished silent
+preference lookup; the stale lookup cannot start network I/O, publish a
+result or release the manual request's slot. Silent mode
 respects the persisted toggle and four-hour stamp; manual mode bypasses
 both. A completed silent network attempt, including a rejected RPC,
 records its completion time best-effort so an offline startup does not

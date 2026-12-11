@@ -272,11 +272,11 @@ export async function bootPlanning(startupOwner?:DatabaseOwner|'unavailable'):Pr
   await run(refresh);
   // Ordinary bound planning documents only. Dedicated verifier journeys
   // exercise preferences without contacting the live signed feed.
-  const query=new URLSearchParams(location.search);
-  if(exclusiveOwner&&!['recovery-e2e','exclusive-e2e','planning-e2e'].some(key=>query.has(key))){
+  const startupQuery=new URLSearchParams(location.search);
+  if(exclusiveOwner&&!['recovery-e2e','exclusive-e2e','planning-e2e'].some(key=>startupQuery.has(key))){
     void settings.checkSilently();
   }
-  if(query.get('recovery-e2e')==='1'){
+  if(startupQuery.get('recovery-e2e')==='1'){
     const {runRecoveryE2E}=await import('./planning-recovery-e2e');void runRecoveryE2E(day(),api);
   }else if(new URLSearchParams(location.search).get('exclusive-e2e')==='1'){
     const { runExclusiveWorkspaceE2E }=await import('./planning-exclusive-e2e');void runExclusiveWorkspaceE2E(day(),api);

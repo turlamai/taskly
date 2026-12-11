@@ -12,7 +12,7 @@ export function createPlanningUpdatePanel(tr:Translate,onOffer?:(available:boole
   const title=el('h3',tr('关于 Taskly','About Taskly'));title.id='planningAboutTitle';
   const version=el('p',tr('版本读取中…','Reading version…'));version.id='planningVersion';version.className='meta-text';
   const auto=el('select');auto.id='planningAutoUpdate';
-  for(const [value,label] of [['1',tr('开启','On')],['0',tr('关闭','Off')]]){
+  for(const [value,label] of [['1',tr('开启','On')],['0',tr('关闭','Off')]] as const){
     const option=el('option',label);option.value=value;auto.append(option);
   }
   const label=el('label',tr('自动检查更新','Automatically check for updates'));label.append(auto);

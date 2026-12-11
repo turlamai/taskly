@@ -40,16 +40,50 @@ test('exact throttle boundary allows silent check and records stamp', async () =
   assert.equal(controller.attempts(),1);
 });
 
-test('silent preference read reserves the same slot as manual and silent checks', async () => {
+test('manual supersedes a pending silent preference read without duplicate network I/O', async () => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  const { controller } = fixture({getSetting: async key =>
+  const { controller, writes } = fixture({getSetting: async key =>
     key === 'auto-check-updates' ? gate : '0'});
   const first = controller.check('silent');
+  assert.equal(await controller.check('silent'),'skipped');
+  assert.equal(await controller.check('manual'),'checked');
+  release('1');
+  assert.equal(await first,'skipped');
+  assert.equal(controller.attempts(),1);
+  assert.deepEqual(writes,[]);
+});
+
+test('superseded silent read cannot clear an in-flight manual network slot', async () => {
+  let releasePref, releaseNetwork;
+  const pref = new Promise(resolve => { releasePref = resolve; });
+  const network = new Promise(resolve => { releaseNetwork = resolve; });
+  const { controller, writes } = fixture({
+    getSetting: async key => key === 'auto-check-updates' ? pref : '0',
+    check: async () => network,
+  });
+  const first = controller.check('silent');
+  const manual = controller.check('manual');
+  releasePref('1');
+  assert.equal(await first,'skipped');
   assert.equal(await controller.check('manual'),'skipped');
   assert.equal(await controller.check('silent'),'skipped');
-  release('1');
-  assert.equal(await first,'checked');
+  releaseNetwork({status:'up-to-date'});
+  assert.equal(await manual,'checked');
+  assert.equal(controller.attempts(),1);
+  assert.deepEqual(writes,[]);
+});
+
+test('manual can supersede silent timestamp read but cannot duplicate a started request', async () => {
+  let releaseStamp;
+  const stamp = new Promise(resolve => { releaseStamp = resolve; });
+  const { controller } = fixture({getSetting: async key =>
+    key === 'auto-check-updates' ? '1' : stamp});
+  const first = controller.check('silent');
+  await Promise.resolve();
+  assert.equal(await controller.check('manual'),'checked');
+  releaseStamp('0');
+  assert.equal(await first,'skipped');
   assert.equal(controller.attempts(),1);
 });
 

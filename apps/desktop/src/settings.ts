@@ -190,8 +190,8 @@ function initAbout(): void {
 }
 
 /** Launch check: silent, throttled by the engine-stored stamp. */
-export function silentUpdateCheck(): void {
-  void checkForUpdates('silent');
+export function silentUpdateCheck(): Promise<void> {
+  return checkForUpdates('silent');
 }
 
 function closeSettings(): void {
