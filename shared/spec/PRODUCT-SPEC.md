@@ -612,3 +612,22 @@ read shows the existing recovery canvas. This slice establishes the
 product entry but does not yet change the packaged entry's default owner.
 The CLI shared default lease path, ordinary native-carrier verification,
 settings/reminder delivery and release checks remain cutover gates.
+
+### Product reminder delivery candidate
+
+The product host owns one reminder timer (60 seconds, plus activation
+and selection wakeups), independent of the number or visibility of windows.
+Use the bound generation and existing core decision/acknowledgement
+methods. The first successful poll per generation is a startup poll.
+Acknowledge attempted before calling the pinned Glaze notify! API, then
+delivered (native mechanism ran, not proof of display) or failed.
+Refused/stale acknowledgements prevent further sends from that batch;
+never replay an emitted token. A notification failure disables delivery
+for the process and records failure for the rest of the already-emitted
+batch where possible. No OS call blocks the database worker. A handoff
+already in progress can finish during a database switch; its stale
+acknowledgement cannot affect the new session. Product page reminder
+poll/ack requests are refused; the host is the only poller. Teardown
+stops the timer and bounds waiting for OS delivery. Legacy production
+entry remains unchanged until cutover. Injected handoff tests qualify
+logic, not permission, actual OS display, sleep or exit delivery.

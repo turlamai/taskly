@@ -169,6 +169,8 @@ jobs:
         run: racket backend/tests/planning-exclusive-worker-test.rkt
       - name: Product planning startup isolation tests
         run: raco test backend/tests/planning-product-worker-test.rkt
+      - name: Product reminder delivery tests
+        run: raco test backend/tests/planning-reminder-delivery-test.rkt
       - name: Planning lease subprocess and session lifecycle tests
         run: raco test racket/tests/planning-lease-test.rkt
       - name: Glaze schema baseline is compatible
