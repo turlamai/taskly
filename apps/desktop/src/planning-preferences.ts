@@ -68,6 +68,7 @@ export function createPlanningSettings(manage?:()=>void,onOffer?:(available:bool
   lang.addEventListener('change',()=>void save('language',lang.value));
   done.addEventListener('click',()=>{if(!pending)dialog.close();});
   dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
+  dialog.addEventListener('close',hostPanel.stopRecording);
   db.addEventListener('click',()=>{if(!pending&&manage){dialog.close();manage();}});
   update();
   return {element:dialog,open,checkSilently:updatePanel.checkSilently};

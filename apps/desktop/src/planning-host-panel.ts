@@ -27,14 +27,24 @@ export function createPlanningHostPanel(tr:Translate){
   const status=el('p');status.id='planningHostStatus';status.className='meta-text';status.setAttribute('role','status');
   section.append(title,tray.label,auto.label,value,record,reset,clear,status);
   let busy=false,recording=false,ready=false,installed=false,autoValue='0',trayValue='1',saved='';
+  let focusFrame:number|undefined;
   function render(){
+    if(!recording&&focusFrame!==undefined){cancelAnimationFrame(focusFrame);focusFrame=undefined;}
     tray.control.value=trayValue;auto.control.value=autoValue;
     tray.control.disabled=busy||!ready;auto.control.disabled=busy||!installed;
     record.disabled=reset.disabled=clear.disabled=busy||!ready;
     record.textContent=recording?tr('请按组合键，Esc 取消','Press shortcut, Esc to cancel'):tr('录制快捷键','Record shortcut');
     value.textContent=tr('已保存的全局快捷键：','Saved global shortcut: ')+(saved&&saved!=='disabled'?saved:tr('未启用','Not enabled'));
   }
-  function stopRecording(){recording=false;render();}
+  function stopRecording(){if(recording){recording=false;render();}}
+  // Embedded WebViews may update activeElement without a synchronous blur.
+  // Monitor only during an active recording; normal rendering cancels it.
+  function checkRecordingFocus(){
+    focusFrame=undefined;
+    if(!recording)return;
+    if(!record.isConnected||document.activeElement!==record){stopRecording();return;}
+    focusFrame=requestAnimationFrame(checkRecordingFocus);
+  }
   async function refresh(){
     if(busy)return;
     recording=false;busy=true;ready=false;installed=false;status.textContent='';render();
@@ -95,13 +105,23 @@ export function createPlanningHostPanel(tr:Translate){
   }
   tray.control.addEventListener('change',()=>void saveTray());
   auto.control.addEventListener('change',()=>void saveAuto());
-  record.addEventListener('click',()=>{if(!busy&&ready){recording=!recording;render();}});
+  record.addEventListener('click',()=>{
+    if(busy||!ready)return;
+    if(recording){stopRecording();return;}
+    record.focus();
+    if(document.activeElement!==record)return;
+    recording=true;render();
+    focusFrame=requestAnimationFrame(checkRecordingFocus);
+  });
   record.addEventListener('blur',stopRecording);
   record.addEventListener('keydown',e=>{
     if(!recording)return;
+    if(document.activeElement!==record){stopRecording();return;}
+    // Tab and Shift+Tab must remain normal keyboard navigation.
+    if(e.key==='Tab'){stopRecording();return;}
     e.preventDefault();e.stopPropagation();
     if(e.key==='Escape'){stopRecording();return;}
-    if(e.isComposing||e.repeat||['Control','Alt','Shift','Meta','CapsLock','Tab','Process'].includes(e.key))return;
+    if(e.isComposing||e.repeat||['Control','Alt','Shift','Meta','CapsLock','Process'].includes(e.key))return;
     if(!e.ctrlKey&&!e.altKey&&!e.metaKey){status.textContent=tr('请至少使用 Ctrl、Alt 或 Cmd。','Use Ctrl, Alt or Cmd.');return;}
     const key=keyNames[e.key]??(e.key.length===1?e.key.toUpperCase():e.key);
     void saveShortcut([e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Cmd':'',key].filter(Boolean).join('+'));
@@ -109,5 +129,5 @@ export function createPlanningHostPanel(tr:Translate){
   reset.addEventListener('click',()=>void saveShortcut(defaultShortcut));
   clear.addEventListener('click',()=>void saveShortcut(''));
   render();
-  return {element:section,refresh};
+  return {element:section,refresh,stopRecording};
 }
