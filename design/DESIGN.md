@@ -346,3 +346,16 @@ No geometry/token change or OS shortcut behavior change. The prototype
 simulates these transitions; production recovery acceptance exercises
 actual event handlers. Family visual skill unavailable; native visual
 qualification remains open.
+
+
+### Cross-WebView focus follow-up
+
+Starting 2b940bf89c0a78282546be0762aebcf9127c1473; policy a9186475adfbe13c6b646cd75e9d3b5bcec4ce1e. Windows recovery job
+150047179422 failed the focus-loss cancellation assertion; Linux and both
+macOS acceptance jobs passed. Require actual button focus on entry and
+check activeElement during recording, cancelling the animation callback
+when recording ends. This covers delayed/missing blur as a hypothesis,
+not a proven native root cause. Verify real focus movement to an adjacent
+enabled button and then cancellation; keep Escape/Tab/close/persistence
+assertions. No visual geometry or tokens changed. Family visual review
+remains unverified.

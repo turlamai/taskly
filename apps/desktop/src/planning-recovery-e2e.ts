@@ -83,25 +83,31 @@ export async function runRecoveryE2E(day:string,api?:PlanningCandidateClient){
         }
         const originalShortcut=await getSetting('global-quick-add');
         const idleLabel=record.textContent;
-        function beginRecording(){
-          record.focus();record.click();
+        async function beginRecording(){
+          record.focus();
+          await until(()=>document.activeElement===record,'recorder received focus');
+          record.click();
           assert(record.textContent!==idleLabel,'Recorder did not enter recording state');
         }
-        beginRecording();
+        await beginRecording();
         const escapeKey=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
         record.dispatchEvent(escapeKey);
         assert(escapeKey.defaultPrevented&&record.textContent===idleLabel,'Escape did not cancel recording');
         for(const shiftKey of [false,true]){
-          beginRecording();
+          await beginRecording();
           const tabKey=new KeyboardEvent('keydown',{key:'Tab',shiftKey,bubbles:true,cancelable:true});
           record.dispatchEvent(tabKey);
           assert(!tabKey.defaultPrevented&&record.textContent===idleLabel,'Tab navigation trapped by recorder');
         }
-        beginRecording();
-        closeTray.focus();
-        assert(record.textContent===idleLabel,'Focus loss did not cancel recording');
+        await beginRecording();
+        // Use the adjacent enabled button, and prove actual focus movement
+        // before checking cancellation (some WebViews deliver blur later).
+        const nextControl=get<HTMLButtonElement>('#planningShortcutReset');
+        nextControl.focus();
+        await until(()=>document.activeElement===nextControl,'focus moved away from recorder');
+        await until(()=>record.textContent===idleLabel,'Focus loss did not cancel recording');
         assert(await getSetting('global-quick-add')===originalShortcut,'Cancelled recording changed preference');
-        beginRecording();
+        await beginRecording();
         get<HTMLButtonElement>('#planningSettingsDone').click();
         await until(()=>!get<HTMLDialogElement>('#settingsDialog').open&&record.textContent===idleLabel,'settings closed and recording cancelled');
         assert(await getSetting('global-quick-add')===originalShortcut,'Closing settings changed shortcut');
