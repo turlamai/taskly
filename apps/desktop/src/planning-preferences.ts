@@ -2,6 +2,7 @@
 // settings RPCs. Nothing here opens or selects a database.
 import { getSetting, setSetting } from '@taskly/core';
 import { createPlanningUpdatePanel } from './planning-update-panel';
+import { createPlanningHostPanel } from './planning-host-panel';
 type Language='zh'|'en';
 type Appearance='system'|'light'|'dark';
 let language:Language='zh', appearance:Appearance='system';
@@ -36,7 +37,8 @@ export function createPlanningSettings(manage?:()=>void,onOffer?:(available:bool
   const outcome=el('p');outcome.id='planningSettingsOutcome';outcome.setAttribute('role','status');
   const db=el('button',tr('管理数据库','Manage database'));db.id='settingsDatabase';db.type='button';db.hidden=!manage;
   const updatePanel=createPlanningUpdatePanel(tr,onOffer);
-  dialog.append(header,themeLabel,langLabel,note,db,outcome,updatePanel.element);
+  const hostPanel=createPlanningHostPanel(tr);
+  dialog.append(header,themeLabel,langLabel,note,db,outcome,hostPanel.element,updatePanel.element);
   let pending=false,ready=false,savedLanguage:Language=language,savedTheme:Appearance=appearance;
   const update=()=>{theme.disabled=lang.disabled=pending||!ready;done.disabled=pending;db.disabled=pending||!manage;};
   const show=()=>{theme.value=savedTheme;lang.value=savedLanguage;};
@@ -44,6 +46,7 @@ export function createPlanningSettings(manage?:()=>void,onOffer?:(available:bool
     if(dialog.open||pending)return;
     ready=false;pending=true;outcome.textContent=tr('正在读取设置…','Reading preferences…');update();dialog.showModal();
     void updatePanel.refresh();
+    void hostPanel.refresh();
     try{
       savedLanguage=validLanguage(await getSetting('language'));savedTheme=validAppearance(await getSetting('theme'));
       appearance=savedTheme;apply();show();ready=true;outcome.textContent='';
@@ -65,6 +68,7 @@ export function createPlanningSettings(manage?:()=>void,onOffer?:(available:bool
   lang.addEventListener('change',()=>void save('language',lang.value));
   done.addEventListener('click',()=>{if(!pending)dialog.close();});
   dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
+  dialog.addEventListener('close',hostPanel.stopRecording);
   db.addEventListener('click',()=>{if(!pending&&manage){dialog.close();manage();}});
   update();
   return {element:dialog,open,checkSilently:updatePanel.checkSilently};

@@ -631,3 +631,24 @@ poll/ack requests are refused; the host is the only poller. Teardown
 stops the timer and bounds waiting for OS delivery. Legacy production
 entry remains unchanged until cutover. Injected handoff tests qualify
 logic, not permission, actual OS display, sleep or exit delivery.
+
+### V6 desktop behavior preferences
+
+The existing planning settings modal exposes shared close-to-tray
+preference, native login launch (only installed builds can change it),
+and global capture accelerator. Shortcut recording is scoped to its
+focused button; Escape, focus loss, or closing the dialog cancels.
+Tab and Shift+Tab cancel recording without preventing normal focus
+traversal. Escape during recording does not close the dialog.
+Require Ctrl/Alt/Cmd, ignore composition and bare modifiers, use the
+existing host parser/registration route. Register before persisting the
+canonical accelerator; report rejection without changing the recorded
+setting. If persistence fails, attempt to restore the last confirmed
+accelerator and report uncertainty if restoration fails. The host
+serializes replacements, validates/acquires before releasing the old
+working shortcut, and treats a same-key registration as idempotent.
+Closing a product main window without a live tray quits rather than
+leaving an unreachable background process. Recovery and native
+acceptance exercise preference persistence, cancellation and invalid
+shortcut preservation; installed login launch and OS hotkey delivery
+remain manual/packaged qualification gates.

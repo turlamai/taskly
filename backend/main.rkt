@@ -467,7 +467,9 @@
 ;; alive; =0 quits (the engine setting is the single source).
 (define (main-close!)
   (set-box! main-wv #f)
-  (when (equal? (config-close-to-tray (read-config)) "0")
+  ;; Do not leave an invisible product process with no tray restore path.
+  (when (or (equal? (config-close-to-tray (read-config)) "0")
+            (and (product-worker?) (not (host-tray-live?))))
     (with-host-app (lambda () (app-quit! (unbox host-app))))))
 
 ;; The global-hotkey quick-capture popup: a second, small web window on
@@ -491,19 +493,33 @@
 
 ;; Register (or clear) the OS accelerator recorded in config. Returns the
 ;; canonical form so the settings sheet can display what the OS accepted.
+(define shortcut-lock (make-semaphore 1))
 (define (host-apply-shortcut! accelerator)
-  (hotkey-unregister-all!)
-  (set-box! registered-hk #f)
-  (cond
-    [(or (string=? accelerator "") (string=? accelerator "disabled"))
-     (hasheq 'ok #t 'accelerator "")]
-    [else
-     (define hk (string->hotkey accelerator))
-     (unless hk (bad-param (format "accelerator: invalid accelerator ~v" accelerator)))
-     (define ok (hotkey-register! hk host-open-capture!))
-     (unless ok (bad-param (format "accelerator already in use: ~a" (hotkey->string hk))))
-     (set-box! registered-hk hk)
-     (hasheq 'ok #t 'accelerator (hotkey->string hk))]))
+  (call-with-semaphore
+   shortcut-lock
+   (lambda ()
+     (define old (unbox registered-hk))
+     (cond
+       [(or (string=? accelerator "") (string=? accelerator "disabled"))
+        (when (and old (hotkey-registered? old))
+          (unless (hotkey-unregister! old)
+            (bad-param "Could not unregister the current shortcut.")))
+        (set-box! registered-hk #f)
+        (hasheq 'ok #t 'accelerator "")]
+       [else
+        ;; Validate and acquire before disturbing a working accelerator.
+        (define hk (string->hotkey accelerator))
+        (unless hk (bad-param (format "accelerator: invalid accelerator ~v" accelerator)))
+        (unless (and old (hotkey=? old hk) (hotkey-registered? old))
+          (unless (hotkey-register! hk host-open-capture!)
+            (bad-param (format "accelerator already in use or unavailable: ~a" (hotkey->string hk))))
+          (when (and old (not (hotkey=? old hk)) (hotkey-registered? old))
+            (unless (hotkey-unregister! old)
+              (unless (hotkey-unregister! hk)
+                (log-warning "Could not roll back replacement shortcut."))
+              (bad-param "Could not replace the current shortcut."))))
+        (set-box! registered-hk hk)
+        (hasheq 'ok #t 'accelerator (hotkey->string hk))]))))
 
 (define (host-shortcut-registered?)
   (define hk (unbox registered-hk))

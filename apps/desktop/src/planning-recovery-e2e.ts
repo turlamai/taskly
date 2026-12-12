@@ -71,8 +71,46 @@ export async function runRecoveryE2E(day:string,api?:PlanningCandidateClient){
           auto.value=value;auto.dispatchEvent(new Event('change',{bubbles:true}));
           await until(async()=>!auto.disabled&&auto.value===value&&await getSetting('auto-check-updates')===value,'persist auto-check preference');
         }
+        const closeTray=get<HTMLSelectElement>('#planningCloseTray');
+        const autostart=get<HTMLSelectElement>('#planningAutostart');
+        const record=get<HTMLButtonElement>('#planningShortcutRecord');
+        await until(()=>!closeTray.disabled&&!record.disabled,'desktop preferences ready');
+        assert(autostart.disabled,'Development interpreter must not enable login launch');
+        const originalTray=(await getSetting('close-to-tray'))==='0'?'0':'1';
+        for(const value of [originalTray==='1'?'0':'1',originalTray]){
+          closeTray.value=value;closeTray.dispatchEvent(new Event('change',{bubbles:true}));
+          await until(async()=>!closeTray.disabled&&closeTray.value===value&&await getSetting('close-to-tray')===value,'persist close behavior');
+        }
+        const originalShortcut=await getSetting('global-quick-add');
+        const idleLabel=record.textContent;
+        async function beginRecording(){
+          record.focus();
+          await until(()=>document.activeElement===record,'recorder received focus');
+          record.click();
+          assert(record.textContent!==idleLabel,'Recorder did not enter recording state');
+        }
+        await beginRecording();
+        const escapeKey=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+        record.dispatchEvent(escapeKey);
+        assert(escapeKey.defaultPrevented&&record.textContent===idleLabel,'Escape did not cancel recording');
+        for(const shiftKey of [false,true]){
+          await beginRecording();
+          const tabKey=new KeyboardEvent('keydown',{key:'Tab',shiftKey,bubbles:true,cancelable:true});
+          record.dispatchEvent(tabKey);
+          assert(!tabKey.defaultPrevented&&record.textContent===idleLabel,'Tab navigation trapped by recorder');
+        }
+        await beginRecording();
+        // Use the adjacent enabled button, and prove actual focus movement
+        // before checking cancellation (some WebViews deliver blur later).
+        const nextControl=get<HTMLButtonElement>('#planningShortcutReset');
+        nextControl.focus();
+        await until(()=>document.activeElement===nextControl,'focus moved away from recorder');
+        await until(()=>record.textContent===idleLabel,'Focus loss did not cancel recording');
+        assert(await getSetting('global-quick-add')===originalShortcut,'Cancelled recording changed preference');
+        await beginRecording();
         get<HTMLButtonElement>('#planningSettingsDone').click();
-        await until(()=>!get<HTMLDialogElement>('#settingsDialog').open,'settings closed');
+        await until(()=>!get<HTMLDialogElement>('#settingsDialog').open&&record.textContent===idleLabel,'settings closed and recording cancelled');
+        assert(await getSetting('global-quick-add')===originalShortcut,'Closing settings changed shortcut');
         assert(!document.querySelector('.planning-shell,#planningCapture'),'Settings activated a database');
         await report('invalid-ready',true,'retry-only malformed selection, About and update preference verified');
         await waitSignal('repair');

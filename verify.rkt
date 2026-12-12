@@ -155,6 +155,7 @@
      (define sc-registered (host-shortcut-registered?))
      (define sc-bad
        (post-json url "api/host/shortcut" (hasheq 'accelerator "Ctrl+NotAKey")))
+     (define sc-preserved (host-shortcut-registered?))
      (define sc-re
        (post-json url "api/host/shortcut" (hasheq 'accelerator "Ctrl+Alt+T")))
      (define autostart (post-json url "api/host/autostart" (hasheq)))
@@ -429,6 +430,7 @@
                                               (and (hash? sc-ok) (eq? #t (hash-ref sc-ok 'ok #f))
                                                    (equal? "Ctrl+Alt+T" (hash-ref sc-ok 'accelerator #f)))))
                  (cons 'shortcut-live (or macos? sc-registered))
+                 (cons 'shortcut-preserved (or (not sc-registered) sc-preserved))
                  (cons 'shortcut-invalid (and (hash? sc-bad)
                                               (string-contains? (hash-ref sc-bad 'error "") "invalid accelerator")))
                  (cons 'shortcut-reregister (or macos?
