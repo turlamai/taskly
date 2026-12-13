@@ -20,7 +20,7 @@ Use [official Releases](https://github.com/turlamai/taskly/releases), select an 
 
 ## Your first successful session
 
-1. First launch shows the database gate. Choose Create Database, pick a folder and enter a name (the app creates `taskly.sqlite` there; nothing is written if the file already exists), or choose Open Existing Database. The new database opens with its default list — add one non-sensitive task in the field above the empty-state hint; no account, cloud binding or extra setup is required. If a previously opened database cannot be found, the gate offers Relocate and Retry and never creates a replacement on its own.
+1. First launch opens the main window with an empty database state. Choose Create Database, pick a folder and enter a name (the app creates `taskly.sqlite` there; nothing is written if the file already exists), or choose Open Existing Database. The new database opens with its default list — add one non-sensitive task in the field above the empty-state hint; no account, cloud binding or extra setup is required. If a previously opened database cannot be found, the main window offers Relocate, Retry and Open Existing Database and never creates a replacement on its own. Once connected, click the database name at the bottom of the sidebar to create, open, migrate or reveal a database.
 2. Open the task, choose a date, then use the visible Save action. Quit and reopen Taskly and confirm the task and date persisted.
 3. Reminders: the reminder field persists, but OS notification delivery is staged (#131) — do not expect banners yet, in any state.
 

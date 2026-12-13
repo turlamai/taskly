@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- V6 development host: native new-database preparation, with
+  cancellation and no automatic selection.
+- V6 planning core: verified empty database preparation without a legacy
+  source or mandatory project; activation remains explicit.
+- V6 development Glaze host: explicit native database selection and
+  copy preparation from an unbound workspace.
+- V6 development Glaze host: native two-picker recovery and offline
+  upgrade copies with source preservation and no automatic activation.
+- V6 development Glaze host: generation-guarded full SQLite snapshot
+  export through a native save picker, without page-supplied paths.
+- V6 planning candidate: opt-in persistent database selection with
+  validated restart and rollback on selection-file publication failure.
+- V6 planning candidate: validated database session switching with
+  generation-guarded requests and stale-operation rejection.
+- V6 planning candidate: non-destructive offline V5 copy upgrade with
+  exact legacy data and identity sequence checks before publication.
+- V6 planning candidate: verified full SQLite snapshot export and
+  non-overwriting recovery into a separate database path.
 - Desktop (#157): Settings → 关于 / About — app version and license,
   links to the website, manual, changelog and issue tracker, a manual
   检查更新 / Check for Updates action, the 自动检查更新 toggle and a
@@ -19,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (https-only whitelist).
 
 ### Changed
+- V6 development Glaze workspace: restore the host-private persisted
+  database selection on startup, without implicit database creation.
+- V6 development Glaze workspace: bind candidate requests to the
+  validated database manager generation instead of a raw session.
+- V6 planning candidate (#169): skip missed recurring dates by direct civil
+  calendar calculation, retaining monthly anchors and deadline offsets.
 - Release pipeline (#80): macOS packages are Developer ID signed,
   notarized and stapled (`.app`, portable zip and DMG). A tag push without
   the signing secrets fails before packaging instead of shipping an ad-hoc
@@ -40,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepting test-only filesystem or report operations.
 - Shared date parsing: mixed-case AM/PM and day modifiers recognized by
   quick add now parse consistently in the CLI and desktop core.
+- V6 planning candidate: preserve valid dormant legacy reminder times in
+  migration and logical backups, without scheduling time-only reminders.
+- V6 planning candidate: opening a valid database no longer depends on
+  whether its contents fit the bounded JSON backup exchange.
 - Windows installed app (0.1.0): started from the Start menu, `Taskly.exe`
   opened a console window that kept printing `[glaze-win-webview]` lines,
   and its window had no icon (blank title-bar and task-bar button). Both
